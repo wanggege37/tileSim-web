@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tilesim.local/contracts/personal-auth-request.schema.json",
+  "title": "PersonalAuthRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["username", "password"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "After NFKC normalization and trim, use letters, digits, underscores, dots or hyphens."
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "writeOnly": true
+    }
+  }
+}

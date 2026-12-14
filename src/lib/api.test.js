@@ -55,6 +55,57 @@ describe("capability discovery API", () => {
     });
   });
 
+  it("preserves the unavailable state of a published candidate schema", async () => {
+    vi.stubGlobal("window", { location: { port: "4173" } });
+    const descriptor = createF8ExperimentDescriptor();
+    descriptor.design_space_candidate_schema_options[1].available = false;
+    descriptor.design_space_candidate_schema_options[1].unavailable_reason =
+      "backend_candidate_manifest_v2_not_supported";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(descriptor), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-TileSim-Schema-Set-Revision": f8SchemaRevision,
+          },
+        }),
+      ),
+    );
+
+    const actual = await bridgeApi.experimentSchema(experimentManifest);
+    expect(actual.design_space_candidate_schema_options[1]).toMatchObject({
+      schema_identity: "tilesim.design_space.s6_candidates.v2",
+      available: false,
+      unavailable_reason: "backend_candidate_manifest_v2_not_supported",
+      default_when_omitted: false,
+    });
+  });
+
+  it("rejects an unavailable candidate schema without an explanation", async () => {
+    vi.stubGlobal("window", { location: { port: "4173" } });
+    const descriptor = createF8ExperimentDescriptor();
+    descriptor.design_space_candidate_schema_options[1].available = false;
+    descriptor.design_space_candidate_schema_options[1].unavailable_reason = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(descriptor), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-TileSim-Schema-Set-Revision": f8SchemaRevision,
+          },
+        }),
+      ),
+    );
+
+    await expect(bridgeApi.experimentSchema(experimentManifest)).rejects.toMatchObject({
+      code: "invalid_experiment_descriptor",
+    });
+  });
+
   it("fails closed when the experiment descriptor response header has a stale revision", async () => {
     vi.stubGlobal("window", { location: { port: "4173" } });
     vi.stubGlobal(

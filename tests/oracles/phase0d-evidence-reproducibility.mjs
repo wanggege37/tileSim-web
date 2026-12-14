@@ -291,7 +291,11 @@ function committedDescriptorRevision(repository, revision) {
 }
 
 function extractRevision(repository, revision, destination) {
-  const archive = git(repository, ["archive", "--format=tar", revision], { binary: true });
+  // The checked-in release already exceeds the 64 MiB default for Git text output.
+  const archive = git(repository, ["archive", "--format=tar", revision], {
+    binary: true,
+    maxBuffer: 128 * 1024 * 1024,
+  });
   // Do not delegate extraction to the platform `tar` command. Windows' bsdtar
   // rejects some UTF-8 entry names (for example `发布Windows测试包.cmd`) from
   // a git archive with "Invalid empty pathname", while Python's tarfile keeps

@@ -3,7 +3,7 @@
   "info": {
     "title": "TileSim Local Bridge API",
     "version": "tilesim.bridge.api.v1",
-    "description": "Loopback-only controlled execution and evidence API for the desktop TileSim web client."
+    "description": "Local desktop or isolated personal workspace Bridge. In personal mode registration and login are public. Browser writes require an exact Origin. Use HTTPS except on the explicitly configured private HTTP trial. A terminal or local Agent pairs its own CLI process via browser approval. Requests require a short-lived personal Bearer token and X-TileSim-Grant after pairing. CLI cannot use account, admin or server-side Agent routes."
   },
   "servers": [
     {
@@ -616,6 +616,383 @@
     }
   },
   "paths": {
+    "/downloads/tilesim-toolkit.zip": {
+      "get": {
+        "operationId": "downloadPersonalToolkit",
+        "summary": "Download the CLI and Skill bundle with a personal browser session",
+        "security": [
+          { "BrowserSession": [] },
+          { "HttpTrialSession": [] }
+        ],
+        "responses": {
+          "200": {
+            "description": "TileSim toolkit archive",
+            "content": {
+              "application/zip": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "description": "Archive unavailable" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/auth/cli/approve": {
+      "post": {
+        "operationId": "approveCli",
+        "summary": "Approve the terminal challenge for up to 10 minutes using a browser session",
+        "security": [
+          {
+            "BrowserSession": []
+          },
+          {
+            "HttpTrialSession": []
+          }
+        ],
+        "x-client-response-type": "CliApprovalResponse",
+        "responses": {
+          "200": {
+            "description": "Approve the terminal challenge for up to 10 minutes using a browser session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliApprovalResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-client-request-type": "CliApprovalRequest",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CliApprovalRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/cli/revoke": {
+      "post": {
+        "operationId": "revokeAllCli",
+        "summary": "Revoke all CLI grants for the current browser user",
+        "security": [
+          {
+            "BrowserSession": []
+          },
+          {
+            "HttpTrialSession": []
+          }
+        ],
+        "x-client-response-type": "CliRevocationResponse",
+        "responses": {
+          "200": {
+            "description": "Revoke all CLI grants for the current browser user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliRevocationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/cli/session": {
+      "get": {
+        "operationId": "cliSession",
+        "summary": "Check the terminal pairing and obtain its grant ID",
+        "security": [
+          {
+            "CliBearer": []
+          }
+        ],
+        "x-client-response-type": "CliSessionResponse",
+        "responses": {
+          "200": {
+            "description": "Check the terminal pairing and obtain its grant ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "logoutCli",
+        "summary": "Revoke the current terminal grant",
+        "security": [
+          {
+            "CliBearer": [],
+            "CliGrant": []
+          }
+        ],
+        "x-client-response-type": "CliRevocationResponse",
+        "responses": {
+          "200": {
+            "description": "Revoke the current terminal grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliRevocationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/admin/runs": {
+      "get": {
+        "operationId": "reviewAllRuns",
+        "description": "Personal deployment only. Requires a current server-side run administrator grant. Returns read-only metadata for non-deleted runs, without report or artifact access.",
+        "x-client-response-type": "AdminRunPage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^run-[a-zA-Z0-9_-]{1,128}$"
+            },
+            "description": "Exclusive run cursor from the previous page."
+          },
+          {
+            "in": "query",
+            "name": "owner",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "description": "Exact normalized username."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AdminRunPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "operationId": "registerPersonalAccount",
+        "x-client-response-type": "PersonalAccountResponse",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalAuthRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PersonalAccountResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-client-request-type": "PersonalAuthRequest"
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "operationId": "loginPersonalAccount",
+        "x-client-response-type": "PersonalAccountResponse",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalAuthRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PersonalAccountResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-client-request-type": "PersonalAuthRequest"
+      }
+    },
+    "/auth/reset-password": {
+      "post": {
+        "description": "Personal deployment only. Requires matching deployment Origin and a one-use browser proof approved by an operator within the last 15 minutes. Sets the new password and issues a fresh browser session.",
+        "operationId": "resetPersonalPassword",
+        "x-client-response-type": "PersonalAccountResponse",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalResetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PersonalAccountResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-client-request-type": "PersonalResetRequest"
+      }
+    },
+    "/auth/session": {
+      "get": {
+        "operationId": "personalSession",
+        "security": [
+          { "BrowserSession": [] },
+          { "HttpTrialSession": [] }
+        ],
+        "x-client-response-type": "PersonalAccountResponse",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PersonalAccountResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logoutPersonalAccount",
+        "x-client-response-type": "LogoutPersonalAccountResponse",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/LogoutPersonalAccountResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/manifest": {
       "get": {
         "operationId": "manifest",
@@ -3003,6 +3380,29 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "BrowserSession": {
+        "type": "apiKey",
+        "name": "__Host-tilesim",
+        "in": "cookie"
+      },
+      "HttpTrialSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "tilesim_http_trial",
+        "description": "Only on the explicitly configured private HTTP trial origin. HttpOnly, SameSite=Strict, Path=/api. Replaces the HTTPS browser cookie for browser APIs, including CLI approval and toolkit download."
+      },
+      "CliBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "tscli_ followed by 64 lowercase hex characters"
+      },
+      "CliGrant": {
+        "type": "apiKey",
+        "name": "X-TileSim-Grant",
+        "in": "header"
+      }
+    },
     "parameters": {
       "RunId": {
         "name": "run_id",
@@ -3155,6 +3555,130 @@
       }
     },
     "schemas": {
+      "CliApprovalRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "challenge",
+          "scope"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "read",
+              "manage"
+            ]
+          }
+        }
+      },
+      "CliApprovalResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grant_id",
+          "scope",
+          "expires_at"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "read",
+              "manage"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CliSessionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grant_id",
+          "scope",
+          "expires_at",
+          "user_id",
+          "username",
+          "workspace_id"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "read",
+              "manage"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CliRevocationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revoked"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminRunPage": {
+        "$ref": "./schemas/admin-run-page.schema.json"
+      },
+      "PersonalAccountResponse": {
+        "$ref": "./schemas/personal-account.schema.json"
+      },
+      "LogoutPersonalAccountResponse": {
+        "type": "object",
+        "required": [
+          "logged_out"
+        ],
+        "properties": {
+          "logged_out": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "PersonalResetRequest": {
+        "$ref": "./schemas/personal-reset-request.schema.json"
+      },
+      "PersonalAuthRequest": {
+        "$ref": "./schemas/personal-auth-request.schema.json"
+      },
       "HealthResponse": {
         "type": "object",
         "properties": {
@@ -4836,6 +5360,36 @@
       }
     },
     "responses": {
+      "AdminRunPage": {
+        "description": "Administrator run summaries ordered by creation time, newest first",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AdminRunPage"
+            }
+          }
+        }
+      },
+      "PersonalAccountResponse": {
+        "description": "Account and individual workspace bound to the active server session",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PersonalAccountResponse"
+            }
+          }
+        }
+      },
+      "LogoutPersonalAccountResponse": {
+        "description": "Session invalidated",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LogoutPersonalAccountResponse"
+            }
+          }
+        }
+      },
       "Manifest": {
         "description": "Contract discovery",
         "content": {

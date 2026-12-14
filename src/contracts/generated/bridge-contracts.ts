@@ -1,6 +1,6 @@
 // Generated from bridge/contracts OpenAPI and JSON Schema. Do not edit by hand.
 
-export const BRIDGE_SCHEMA_SET_REVISION = "sha256:e80be2fec5eb009c0c23086bc816fadb59e551d1fb5e40d4c060205667a41c6a";
+export const BRIDGE_SCHEMA_SET_REVISION = "sha256:2d35ff6034a01375d6dff857a593778d52aa82c2dd7f8a49e46bb7dfa8c64a24";
 
 export type CreateRunRequest = {
   [k: string]: unknown;
@@ -6197,6 +6197,85 @@ export interface RequestAttributionNetworkInterval {
   evidence?: string;
   unresolved_reason?: string;
   evidence_refs?: RequestAttributionEvidenceRef[];
+  [k: string]: unknown;
+}
+
+export interface AdminRunPage {
+  /**
+   * @maxItems 20
+   */
+  runs: AdminRunSummary[];
+  /**
+   * Use this run ID as the next before cursor, or stop on null.
+   */
+  next_before: string | null;
+}
+export interface AdminRunSummary {
+  run_id: string;
+  owner: string;
+  created_at: string;
+  status: "preparing" | "running" | "completed" | "failed" | "cancelled" | "incomplete";
+  run_name: string | null;
+  scenario_id: string | null;
+  finished_at: string | null;
+}
+
+export interface PersonalAuthRequest {
+  /**
+   * After NFKC normalization and trim, use letters, digits, underscores, dots or hyphens.
+   */
+  username: string;
+  password: string;
+}
+
+export interface PersonalResetRequest {
+  /**
+   * After NFKC normalization and trim, use letters, digits, underscores, dots or hyphens.
+   */
+  username: string;
+  /**
+   * Random proof from the original browser tab. The operator receives only the domain-separated SHA-256 request ID.
+   */
+  reset_proof: string;
+  password: string;
+}
+
+export interface PersonalAccountResponse {
+  user_id: string;
+  username: string;
+  workspace_id: string;
+  /**
+   * Display hint only. GET /admin/runs checks the current grant independently.
+   */
+  can_review_runs: boolean;
+}
+
+export interface CliApprovalRequest {
+  challenge: string;
+  scope: "read" | "manage";
+}
+
+export interface CliApprovalResponse {
+  grant_id: string;
+  scope: "read" | "manage";
+  expires_at: string;
+}
+
+export interface CliSessionResponse {
+  grant_id: string;
+  scope: "read" | "manage";
+  expires_at: string;
+  user_id: string;
+  username: string;
+  workspace_id: string;
+}
+
+export interface CliRevocationResponse {
+  revoked: number;
+}
+
+export interface LogoutPersonalAccountResponse {
+  logged_out: true;
   [k: string]: unknown;
 }
 

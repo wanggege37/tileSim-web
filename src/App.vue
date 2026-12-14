@@ -173,7 +173,7 @@ const rejectedUnsupported = computed(
 const showUnsupported = computed(
   () =>
     (unsupported.value.length > 0 || rejectedUnsupported.value.length > 0) &&
-    !["experiment", "history", "evidence_lab", "replay"].includes(state.view),
+    !["experiment", "history", "evidence_lab", "replay", "skill_guide"].includes(state.view),
 );
 const { t, isEnglish } = useI18n();
 const evidenceSelection = useEvidenceSelectionStore();
@@ -728,6 +728,7 @@ function genericPageContext(): PageContextEnvelope {
     (
       {
         raw_evidence: "原始证据",
+        skill_guide: "TileSim Skill",
       } as Record<string, string>
     )[routeName] || routeName;
   const schemaRevision = state.bridge.manifest?.schema_set_revision || "schema-unavailable";
@@ -4222,7 +4223,7 @@ onBeforeUnmount(() => {
       <AppSidebar />
       <main class="app-main">
         <AppHeader>
-          <PagePrimer v-if="currentGuide" :guide="currentGuide" />
+          <PagePrimer v-if="currentGuide && route.name !== 'skill_guide'" :guide="currentGuide" />
         </AppHeader>
         <div class="workspace">
           <section v-if="navigationUnavailable" class="navigation-error" role="alert">
@@ -4233,7 +4234,9 @@ onBeforeUnmount(() => {
               })
             }}</span>
           </section>
-          <EvidenceStrip v-if="!['overview', 'experiment', 'evidence_lab', 'history', 'replay'].includes(state.view)" />
+          <EvidenceStrip
+            v-if="!['overview', 'experiment', 'evidence_lab', 'history', 'replay', 'skill_guide'].includes(state.view)"
+          />
           <Transition name="route-view" mode="out-in" appear>
             <KeepAlive include="ExperimentView">
               <component

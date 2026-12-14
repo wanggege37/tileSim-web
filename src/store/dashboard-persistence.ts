@@ -1,7 +1,8 @@
+import { accountKey } from "../lib/account-storage";
 import { state } from "./dashboard-state";
 
-const cacheKey = "tilesim-web.dashboard-state.v2";
-const legacyCacheKey = "tilesim-web.dashboard-state.v1";
+const cacheKey = accountKey("tilesim-web.dashboard-state.v2");
+const legacyCacheKey = accountKey("tilesim-web.dashboard-state.v1");
 
 export function persistDashboardSelection() {
   try {

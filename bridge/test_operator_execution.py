@@ -141,6 +141,11 @@ class OperatorContractTest(unittest.TestCase):
                     revision="model-catalog",
                 )
         qwen = response["model_catalog"]["qwen2.5-math-7b-instruct"]
+        qwen3 = response["model_catalog"]["qwen3-0.6b"]
+        args = qwen3["examples"]["tilelang_source"]["tilelang_kernels"][0]["source"]["arguments"]
+        self.assertEqual((args["N"], args["K"]), (1024, 2048))
+        for example in (response, qwen, qwen3):
+            self.assertNotIn("dense_execution", example["custom_inputs"]["runtime_trace"])
         self.assertEqual(qwen["status"], "available")
         self.assertEqual(qwen["dense_execution"]["model_id"], "qwen2.5-math-7b-instruct")
         self.assertEqual(qwen["examples"]["kernel_strategy"]["dense_execution"]["model_id"], "qwen2.5-math-7b-instruct")

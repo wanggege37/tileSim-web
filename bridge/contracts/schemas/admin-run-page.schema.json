@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tilesim.local/contracts/admin-run-page.schema.json",
+  "title": "AdminRunPage",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["runs", "next_before"],
+  "properties": {
+    "runs": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "title": "AdminRunSummary",
+        "additionalProperties": false,
+        "required": ["run_id", "owner", "created_at", "status", "run_name", "scenario_id", "finished_at"],
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "pattern": "^run-[a-zA-Z0-9_-]{1,128}$"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["preparing", "running", "completed", "failed", "cancelled", "incomplete"]
+          },
+          "run_name": {
+            "type": ["string", "null"]
+          },
+          "scenario_id": {
+            "type": ["string", "null"]
+          },
+          "finished_at": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "next_before": {
+      "type": ["string", "null"],
+      "description": "Use this run ID as the next before cursor, or stop on null."
+    }
+  }
+}

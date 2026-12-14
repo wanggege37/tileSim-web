@@ -879,8 +879,8 @@ class F8ExperimentDescriptorContractTest(unittest.TestCase):
                 },
                 {
                     "schema_identity": "tilesim.design_space.s6_candidates.v2",
-                    "available": True,
-                    "unavailable_reason": None,
+                    "available": False,
+                    "unavailable_reason": "backend_candidate_manifest_v2_not_supported",
                     "default_when_omitted": False,
                 },
             ],
@@ -962,7 +962,8 @@ class F8ExperimentDescriptorContractTest(unittest.TestCase):
                                     "override_params": {"oversubscription_factor": 1.5},
                                 },
                             ],
-                            "domains": [],
+                            "domains": [{"domain_id": "su0", "domain_type": "scale_up"}],
+                            "links": [{"domain_id": "su0", "bandwidth_gbps": 450, "latency_us": 0.8}],
                         }
                     }
                 ),
@@ -1015,6 +1016,10 @@ class F8ExperimentDescriptorContractTest(unittest.TestCase):
             self.assertEqual(bindings["scale_out"]["bandwidth_gbps"], 400)
             self.assertEqual(bindings["scale_out"]["latency_us"], 2.0)
             self.assertEqual(bindings["scale_out"]["oversubscription_factor"], 1.5)
+            self.assertEqual(
+                topology["topology"]["links"][0],
+                {"domain_id": "su0", "bandwidth_gbps": 800, "latency_us": 0.4},
+            )
 
     def test_unsupported_parameter_capability_fails_at_exact_pointer(self) -> None:
         capabilities = self.capabilities()
@@ -1918,13 +1923,13 @@ class BridgeApiContractTest(unittest.TestCase):
         self.assertEqual(payload["error"]["field_path"], "/headers/Idempotency-Key")
 
     def test_run_creation_persists_actual_nested_identity_and_reports_it_on_error(self) -> None:
-        manifest = valid_manifest_v2()
+        manifest = valid_manifest()
         status, created, _ = self.create_run(
             {
                 "scenario_id": "s1_des_example",
                 "design_space_candidates": manifest,
             },
-            "nested-v2-create-key",
+            "nested-v1-create-key",
         )
         self.assertEqual(status, 202)
         metadata = server.read_json_file(
@@ -1932,11 +1937,10 @@ class BridgeApiContractTest(unittest.TestCase):
         )
         self.assertEqual(
             metadata["design_space_candidate_schema_identity"],
-            "tilesim.design_space.s6_candidates.v2",
+            "tilesim.design_space.s6_candidates.v1",
         )
 
         invalid = valid_manifest_v2()
-        invalid["calibration_level"] = "partially_calibrated"
         status, error, _ = self.create_run(
             {
                 "scenario_id": "s1_des_example",
@@ -1945,6 +1949,7 @@ class BridgeApiContractTest(unittest.TestCase):
             "nested-v2-invalid-key",
         )
         self.assertEqual(status, 400)
+        self.assertEqual(error["error"]["field_path"], "/design_space_candidates/schema_version")
         self.assertEqual(
             error["error"]["nested_schema_identity"],
             "tilesim.design_space.s6_candidates.v2",
@@ -2127,6 +2132,29 @@ class BridgeApiContractTest(unittest.TestCase):
         self.assertEqual(durable["status"], "failed")
         self.assertEqual(durable["failure_code"], "cli_timeout")
 
+    def test_timed_out_cli_process_is_killed_and_reaped(self) -> None:
+        run_id = "run-cli-timeout-cleanup"
+        run_dir = server.RUNS_ROOT / run_id
+        run_dir.mkdir()
+        metadata = {"run_id": run_id, "status": "running"}
+        server.atomic_write_json(run_dir / "run-metadata.json", metadata)
+        server.runs[run_id] = metadata.copy()
+        scenario = {"from": "S1", "to": "S6", "trace": Path("trace.json"), "topology": Path("topology.json")}
+        process = mock.Mock()
+        process.communicate.side_effect = [
+            server.subprocess.TimeoutExpired("TileSimCLI", 300),
+            (b"", b""),
+        ]
+
+        with mock.patch.object(server.subprocess, "Popen", return_value=process):
+            server.execute_run(run_id, scenario, "des")
+
+        process.kill.assert_called_once_with()
+        self.assertEqual(process.communicate.call_args_list, [mock.call(timeout=300), mock.call()])
+        durable = server.read_json_file(run_dir / "run-metadata.json")
+        self.assertEqual(durable["status"], "failed")
+        self.assertEqual(durable["failure_code"], "cli_timeout")
+
     def test_cli_utf8_output_is_decoded_independently_of_windows_code_page(self) -> None:
         run_id = "run-cli-utf8-code-page"
         run_dir = server.RUNS_ROOT / run_id
@@ -2205,7 +2233,7 @@ class BridgeApiContractTest(unittest.TestCase):
         def fail_after_partial_output(command, **_kwargs):
             self.assertEqual(command[command.index("--run-id") + 1], run_id)
             self.assertEqual(
-                Path(command[command.index("--run-bound-des-evidence-out") + 1]),
+                Path(command[command.index("--optional-run-bound-des-evidence-out") + 1]),
                 run_dir / "week8-run-evidence.json",
             )
             metrics_path = Path(command[command.index("--metrics-report-out") + 1])
@@ -2258,7 +2286,7 @@ class BridgeApiContractTest(unittest.TestCase):
 
         def reject_default(command, **_kwargs):
             self.assertEqual(command[command.index("--run-id") + 1], run_id)
-            self.assertNotIn("--run-bound-des-evidence-out", command)
+            self.assertNotIn("--optional-run-bound-des-evidence-out", command)
             return server.subprocess.CompletedProcess(command, 9, stdout="", stderr="expected")
 
         with mock.patch.object(server.subprocess, "run", side_effect=reject_default):

@@ -12,6 +12,7 @@ import { reportCoverageEnglishCatalog } from "./workstreams/report-coverage";
 import { semanticGlossaryEnglishCatalog } from "./workstreams/semantic-glossary";
 import { topologyEditorEnglishCatalog } from "./workstreams/topology-editor";
 import { structuredInputEnglishCatalog } from "./workstreams/structured-input";
+import { skillGuideEnglishCatalog } from "./workstreams/skill-guide";
 
 export const workstreamEnglishCatalogs: Readonly<Record<string, string>> = {
   ...evidenceAgentEnglishCatalog,
@@ -27,4 +28,5 @@ export const workstreamEnglishCatalogs: Readonly<Record<string, string>> = {
   ...semanticGlossaryEnglishCatalog,
   ...topologyEditorEnglishCatalog,
   ...structuredInputEnglishCatalog,
+  ...skillGuideEnglishCatalog,
 };

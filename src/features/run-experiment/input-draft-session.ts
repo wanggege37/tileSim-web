@@ -1,5 +1,6 @@
+import { accountKey } from "../../lib/account-storage";
 /** Tab-local, schema-bound editor recovery. No run, credential or Provider data. */
-const key = "tilesim.experiment.input-draft.v2";
+const key = accountKey("tilesim.experiment.input-draft.v2");
 const maxLength = 2_200_000;
 
 export type ExperimentInputDraft = {

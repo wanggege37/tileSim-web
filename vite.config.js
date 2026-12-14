@@ -1,8 +1,19 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { tilesimToolkit } from "./scripts/tilesim-toolkit.mjs";
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    tilesimToolkit(),
+    {
+      name: "personal-build-marker",
+      apply: (_config, env) => env.mode === "personal",
+      transformIndexHtml() {
+        return [{ tag: "meta", attrs: { name: "tilesim-entry", content: "personal" }, injectTo: "head" }];
+      },
+    },
+  ],
   server: {
     port: 4173,
     strictPort: true,
@@ -23,6 +34,14 @@ export default defineConfig({
     },
   },
   test: {
-    exclude: ["tests/e2e/**", "tools/workbench-launcher/**", "node_modules/**", "dist/**", "output/**", "**/.build/**"],
+    exclude: [
+      "tests/e2e/**",
+      "tools/workbench-launcher/**",
+      "tools/tilesim-cli/*.test.mjs", // These suites use node:test, not Vitest.
+      "**/node_modules/**",
+      "dist/**",
+      "output/**",
+      "**/.build/**",
+    ],
   },
 });

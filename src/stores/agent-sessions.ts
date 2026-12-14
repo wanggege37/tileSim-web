@@ -1,9 +1,10 @@
+import { accountKey } from "../lib/account-storage";
 import { computed, ref, shallowRef, watch } from "vue";
 import { defineStore } from "pinia";
 import type { AgentSessionSummary, Phase1CapabilityProjection, AgentTypedBlock } from "../entities/agent-orchestration";
 import type { AssistantChatMessage } from "../lib/api/assistant-model";
 
-const storageKey = "tilesim-web.agent-sessions.v1";
+const storageKey = accountKey("tilesim-web.agent-sessions.v1");
 const storageVersion = 1;
 const maxSessionTitleLength = 48;
 export const AGENT_SESSION_RETENTION_DAYS = 7;

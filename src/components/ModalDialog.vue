@@ -4,7 +4,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "../i18n";
 
 const { t } = useI18n();
-const props = defineProps<{ open: boolean; title?: string }>();
+const props = defineProps<{ open: boolean; title?: string; wide?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const card = ref<HTMLElement | null>(null);
 const titleId = `modal-title-${crypto.randomUUID()}`;
@@ -13,7 +13,7 @@ let previousFocus: HTMLElement | null = null;
 function focusableElements() {
   return Array.from(
     card.value?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), details > summary:first-of-type, [href], [tabindex]:not([tabindex="-1"])',
     ) || [],
   ).filter((element) => !element.hidden && element.getClientRects().length > 0);
 }
@@ -79,6 +79,7 @@ onBeforeUnmount(restoreBackground);
         <section
           ref="card"
           class="modal-card"
+          :style="wide ? { width: 'min(1080px, 100%)' } : undefined"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"

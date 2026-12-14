@@ -1,5 +1,4 @@
-import { normalizeOperatorEvidence } from "../../execution-inspector";
-import type { OperatorEvidence } from "../../execution-inspector/model/operator-evidence";
+import { normalizeOperatorEvidence, type OperatorEvidence } from "../../execution-inspector";
 import { isLosslessInteger, losslessIntegerToBigInt } from "../../../contracts/lossless-json";
 import { buildReplayCoverage, payloadAvailability, payloadValue } from "./coverage";
 import type {

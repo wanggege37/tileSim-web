@@ -93,6 +93,11 @@ const requestAttributionTypes = await compileFromFile(
 );
 const agentIntentSchemaDirectory = resolve(schemaDirectory, "agent-intent");
 const inlineTypeNames = [
+  "CliApprovalRequest",
+  "CliApprovalResponse",
+  "CliSessionResponse",
+  "CliRevocationResponse",
+  "LogoutPersonalAccountResponse",
   "HealthResponse",
   "CatalogResponse",
   "CapabilitiesResponse",
@@ -133,7 +138,15 @@ const inlineTypeNames = [
   "AgentFlowRevokeRequest",
   "AgentFlowRevokeResponse",
 ];
-const inlineTypes = [];
+const inlineTypes = [
+  await compileFromFile(resolve(schemaDirectory, "admin-run-page.schema.json"), {
+    ...compileOptions,
+    ignoreMinAndMaxItems: true,
+  }),
+  await compileFromFile(resolve(schemaDirectory, "personal-auth-request.schema.json"), compileOptions),
+  await compileFromFile(resolve(schemaDirectory, "personal-reset-request.schema.json"), compileOptions),
+  await compileFromFile(resolve(schemaDirectory, "personal-account.schema.json"), compileOptions),
+];
 function schemaForStandaloneCompile(value) {
   if (Array.isArray(value)) return value.map(schemaForStandaloneCompile);
   if (!value || typeof value !== "object") return value;
@@ -193,30 +206,42 @@ for (const [path, pathItem] of Object.entries(openapi.paths)) {
 
 function pathExpression(path, parameters) {
   const pathParameters = parameters.filter((parameter) => parameter.in === "path");
-  if (!pathParameters.length) return JSON.stringify(path);
+  const query = parameters.filter((parameter) => parameter.in === "query");
+  if (!pathParameters.length && !query.length) return JSON.stringify(path);
   let expression = `\`${path}`;
   for (const parameter of pathParameters) {
     expression = expression.replace(`{${parameter.name}}`, `\${encodeURIComponent(${identifier(parameter.name)})}`);
   }
+  if (query.length) {
+    const entries = query.map((parameter) => {
+      const name = identifier(parameter.name);
+      return `if (${name} !== undefined) query.set(${JSON.stringify(parameter.name)}, ${name});`;
+    });
+    return `{ const query = new URLSearchParams(); ${entries.join(" ")}
+      return ${expression}\` + (query.size ? "?" + query.toString() : ""); }`;
+  }
   return `${expression}\``;
 }
 
+function pathArguments(parameters) {
+  return parameters
+    .filter((p) => p.in === "path" || p.in === "query")
+    .map((p) => `${identifier(p.name)}${p.in === "query" && !p.required ? "?" : ""}: string`);
+}
+
 const pathMembers = operations.map(({ path, operation, parameters }) => {
-  const args = parameters
-    .filter((parameter) => parameter.in === "path")
-    .map((parameter) => `${identifier(parameter.name)}: string`)
-    .join(", ");
+  const args = pathArguments(parameters).join(", ");
   return `  ${operation.operationId}: (${args}) => ${pathExpression(path, parameters)},`;
 });
 
 const clientMethods = operations
   .filter(({ operation }) => operation["x-client-response-type"])
   .map(({ method, operation, parameters }) => {
-    const pathParameters = parameters.filter((parameter) => parameter.in === "path");
+    const pathParameters = parameters.filter((parameter) => parameter.in === "path" || parameter.in === "query");
     const headerParameters = parameters
       .filter((parameter) => parameter.in === "header")
       .sort((left, right) => Number(right.required) - Number(left.required));
-    const args = pathParameters.map((parameter) => `${identifier(parameter.name)}: string`);
+    const args = pathArguments(parameters);
     const requestType = operation["x-client-request-type"];
     if (requestType) args.push(`body: ${requestType}`);
     for (const parameter of headerParameters) {

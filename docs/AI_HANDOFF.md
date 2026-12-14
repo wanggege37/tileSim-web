@@ -1,3 +1,24 @@
+## 2026-12-14 Skill 页面
+
+个人版已恢复[原版 Skill 指南](deployment/PERSONAL_HTTP_TRIAL.md)，下载按钮位于页首。手动配对和撤销从“开始使用”进入，Agent 配对链接直接打开授权弹窗。服务端权限、CLI 和 ZIP 沿用前一版。
+
+## 2026-12-13 个人版已在内网 5175 开放 HTTP 试用
+
+- 最新状态见[HTTP 试用交接](deployment/PERSONAL_HTTP_TRIAL.md)。旧站已停，域名 `h1.syscall.cn` 首页临时跳转到原 IP。用户已暂缓 Let’s Encrypt。个人版 Nginx 仅绑定内网地址，回环 Bridge 与全新 PostgreSQL 受用户级 systemd 托管。未导入旧记录。仅限新临时密码和非敏感试验。已开放登录后的 Skill 下载、CLI 和本地 Agent 配对。显式使用 `--http-trial`，Agent 另加 `--agent`。默认只读，最长 10 分钟，服务端 Agent API 和管理后台不对 CLI 开放。
+- 每日同机离线备份和本机健康检查已启用。受信 HTTPS、独立存储、异机备份和外部告警仍待落实。下列 RC1 与旧入口状态均为切换前记录。
+
+## 2026-12-13 切换前记录（个人版 RC1 隔离验收）
+
+- Ubuntu 22.04 x86_64 离线应用包已在目标机 `~/tilesim-personal/releases/tilesim-personal-v5-rc1-ubuntu2204-x86_64/` 准备并解包验收。本机副本和日志在 `output/personal-20261213/`。使用[离线安装手册](deployment/PERSONAL_RELEASE.md)，无需再依赖先前验收目录来启动应用。系统服务尚未安装，旧站继续监听 5175。待落实专用账号、正式库卷、内网域名和受信链、定时异机备份及告警。
+- 证书进度见[申请准备记录](deployment/MULTIUSER_SECURITY_CURRENT_BASELINE.md)。已在服务器为内网 IP 生成并校验 CSR，尚未提交或签发。私钥留在服务器，勿将 CSR 当作证书安装。
+- [核查和验收基线](deployment/MULTIUSER_SECURITY_CURRENT_BASELINE.md) 记录实际进度、测试限制及各阶段退出条件。[隔离验收手册](deployment/PERSONAL_BRIDGE_LAB.md) 说明如何构建、建库、运行测试及离线恢复。首版允许用户名和密码自助注册，无需组织 OIDC。
+- 独立入口为 `bridge/multiuser.py` 和个人版 Web 构建。仅使用全新 PostgreSQL 和私有目录。当前库版本 5，禁止导入旧版试验数据。用户仅看自己的运行，暂不做团队共享。只读管理后台单独授权，能查全部未删除运行的摘要，无权访问他人的报告、SSE 和工件，无代操作权限。运维按已有 UUID 授予或撤销权限，变更使旧会话失效，离线包排除浏览器会话、重置批准、管理授权和 CLI 授权。
+- 找回账号通过登录页“忘记密码？”发起。运维核实原账号持有人后在独立环境使用 `approve-reset UUID`，用户在原页面 15 分钟内设置新密码。批准重置时旧密码立即失效。批准或停用均撤销账号的所有会话、CLI 和管理授权。运维可用 `disable-account`、`enable-account`、`lookup-account`、`account-audit`。这些能力不向网页管理后台和用户 CLI 开放。
+- 个人版 `/skill` 提供需登录的工具包下载和授权页。终端 `auth login` 仅接受 HTTPS，默认只读，管理本人运行需勾选，最长 10 分钟。CLI 无后台权限，Agent 关闭。库版本 5 的 30 项隔离测试通过，含账号找回、停启、审计、数据库分权、107 个契约操作的匿名响应、下载包 Node 回环 TLS、撤销及归属隔离。契约和 CLI 已重新生成，旧工具包不能用作个人版客户端。
+- [发布手册](deployment/PERSONAL_RELEASE.md) 说明独立构建、安装和回退。本机候选包和证据在 `output/personal-20261213/`，v5 RC1 重新构建后端并通过 151 项 CTest。已在 WSL Ubuntu 26.04 隔离环境用 PostgreSQL 17、Nginx、Node 和真实 C++ 后端完成 CLI 仿真、回放摘要、跨用户隔离、回环换证、重启和同机离线恢复。维护标记生效时 API 与页面均返回 503。组织证书自动续期及正式主机切换尚未验证。
+- 目标机首轮 2 项写文件测试失败。设置独立临时目录后定向复跑通过，完整重新构建后 CTest 151/151 通过。目标机实测个人隔离、管理员摘要、CLI 仿真、回环换证、重启、维护页及同机恢复均通过。从本地 WSL 到目标机独立实例的合成样例恢复成功，重复请求未产生新运行。未验证正式备份调度和恢复时限。二进制及测试报告摘要见[目标机记录](deployment/MULTIUSER_SECURITY_CURRENT_BASELINE.md)。
+- [路线图](deployment/MULTIUSER_SECURITY_AND_DURABLE_STORAGE_ROADMAP_2026-12-13.md) 已获用户部署授权。通过本机 OpenSSH 单次交互登录目标服务器，将 RC1 上传并解压至 `~/tilesim-personal-rc1.QyZ0RDLg/release`，服务端校验通过。目标系统为 Ubuntu 22.04.5 LTS，Python 3.10.12。本机已配置专用 SSH 别名 `tilesim-intranet`，通过禁用密码与连接复用的两次独立验证。该别名仅在本机有效，未改变 TileSim 网页会话策略。后续 SSH 已确认旧站用 Python 3.10 直接监听 0.0.0.0:5175，状态根为 `~/tilesim-web-deploy/runtime`。获准切换时停旧站。待核上游转发、正式域名、受信证书、新库、工件卷、异机备份与告警。未变更 5173 或 5175，禁止复用、导入试验数据或把正式用户导回 HTTP。
+
 ## 2026-11-27 运行接入同步（后端 d2ac72fa，当前工作树；CLI 已部署，契约/UI 未进 immutable release）
 
 - **CLI / identity**：`deploy-local-backend.ps1 -ReuseVerifiedArtifacts -SkipTests` 用后端 `d2ac72fa` 重建 `build-local/TileSimCLI`，digest `b168070532ab1f6174e9826401ee16f34cc7e48f375bfd9d1197538a0e424e13`；`runtime/backend-current.json` 的 `source_revision`/`build_revision`/`deployment_ref`/`tilesim_cli_digest` 已对齐。5173 `/api/health`：`execution_ready=true`、`versions_match=true`、`state_digests_match=true`。CTest 本轮为 `skipped:not-run`。

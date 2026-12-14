@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import contextvars
 import time
 import uuid
 import http.client
@@ -144,6 +145,7 @@ from contracts import evidence_agent
 from contracts.schema_set import compute_schema_set_revision
 from contracts.agent_orchestration_capability import load_catalog
 from contracts.experiment_descriptor import (
+    DESIGN_SPACE_CANDIDATES_SCHEMA_V2,
     DESIGN_SPACE_MODES,
     DESCRIPTOR_REVISION,
     GPU_PARTICIPATION_MODES,
@@ -196,6 +198,22 @@ STATIC_ROOT = Path(os.environ["TILESIM_STATIC_ROOT"]).resolve() if os.environ.ge
     WEB_ROOT / "dist" if (WEB_ROOT / "dist/index.html").is_file() else WEB_ROOT
 )
 STATE_ROOT = Path(os.environ.get("TILESIM_WEB_STATE_ROOT", str(PACKAGE_ROOT / "user-data" if PACKAGE_ROOT else WEB_ROOT)))
+_personal_identity = contextvars.ContextVar("tilesim_personal_identity", default=None)
+PERSONAL_STORE = None
+if not _READ_ONLY_CLI and os.environ.get("TILESIM_MULTIUSER_MODE") != "personal" and (
+    os.environ.get("TILESIM_MULTIUSER_DSN") or (STATE_ROOT / ".tilesim-installation").exists()
+):
+    raise SystemExit("Use multiuser.py for initialized personal state")
+if not _READ_ONLY_CLI and os.environ.get("TILESIM_MULTIUSER_MODE") == "personal":
+    if __name__ == "__main__":
+        raise SystemExit("Use multiuser.py to start a personal deployment")
+    try:
+        from repositories.personal import PersonalStore
+
+        PERSONAL_STORE = PersonalStore(os.environ.pop("TILESIM_MULTIUSER_DSN"))
+        PERSONAL_STORE.verify(STATE_ROOT, STATIC_ROOT)
+    except (KeyError, OSError, ValueError) as error:
+        raise SystemExit(f"Multi-user storage is not initialized or does not match: {error}") from error
 _default_tilesim_root = (
     Path("/opt/tilesim/backend/resources")
     if PACKAGE_ROOT and _packaged_runtime_kind == "wsl-prebuilt"
@@ -265,7 +283,7 @@ SCENARIOS = {
         "to": "S6",
         "trace": TILESIM_ROOT / "docs/examples/pd_runtime_trace.json",
         "topology": TILESIM_ROOT / "docs/examples/modular_fabric_scenario.json",
-        "request_attribution_applicable": True,
+        "request_attribution_applicable": False,
         "runtime_evidence_applicable": True,
     },
     "kernel_strategy_example": {
@@ -385,7 +403,7 @@ week7_operation_lock = threading.Lock()
 evidence_agent_operation_lock = threading.Lock()
 evidence_agent_provider = (
     None
-    if _READ_ONLY_CLI
+    if _READ_ONLY_CLI or PERSONAL_STORE is not None
     else evidence_agent_provider_contract.ProviderRuntime.from_environment()
 )
 
@@ -407,10 +425,10 @@ AGENT_FLOW_DB = Path(
 EXPLORATION_DB = Path(
     os.environ.get("TILESIM_AGENT_EXPLORATION_DB", str(STATE_ROOT / "runtime" / "agent-exploration.sqlite3"))
 )
-if _READ_ONLY_CLI:
+if _READ_ONLY_CLI or PERSONAL_STORE is not None:
     # These names remain defined because the rest of this module contains the
-    # normal HTTP handlers.  None is safe here: the read-only command exits
-    # from the __main__ block without constructing a handler or queue.
+    # normal HTTP handlers. Diagnostics never start a queue, and personal
+    # mode blocks Agent routes before delegation to the desktop handler.
     optimization_store = None
     batch_store = None
     agent_flow_store = None
@@ -557,7 +575,7 @@ def _process_harness_operation(operation_id: str) -> None:
         return
 
 
-if _READ_ONLY_CLI:
+if _READ_ONLY_CLI or PERSONAL_STORE is not None:
     agent_harness_store = None
     agent_harness_queue = None
 else:
@@ -4254,10 +4272,14 @@ def evidence_agent_artifact_documents(run_dir: Path, manifest: dict) -> dict[str
 
 
 def safe_run_directory(run_id: str) -> Path | None:
+    if PERSONAL_STORE is not None and (RUNS_ROOT / run_id).is_symlink():
+        return None
     return run_repository.safe_run_directory(run_id, RUNS_ROOT)
 
 
 def read_json_file(path: Path) -> dict:
+    if PERSONAL_STORE is not None and path.name == "run-metadata.json" and path.parent.parent == RUNS_ROOT:
+        return PERSONAL_STORE.load(path.parent.name)
     return run_repository.read_json_file(path)
 
 
@@ -4266,7 +4288,19 @@ def is_valid_json_file(path: Path) -> bool:
 
 
 def atomic_write_json(path: Path, payload: dict) -> None:
-    return run_repository.atomic_write_json(path, payload)
+    if PERSONAL_STORE is not None and path.name == "run-metadata.json":
+        if path.parent.parent != RUNS_ROOT or path.parent.name != payload["run_id"]:
+            raise OSError("Invalid metadata location")
+        artifacts = None
+        if payload["status"] not in {"preparing", "running"}:
+            previous = PERSONAL_STORE.load(payload["run_id"])
+            if previous.get("status") in {"preparing", "running"}:
+                manifest = artifact_manifest_for(payload["run_id"], path.parent)
+                artifacts = manifest["artifacts"]
+                payload["digest"] = run_digest(report_paths_for(path.parent))
+        PERSONAL_STORE.save(payload, artifacts)
+        return
+    run_repository.atomic_write_json(path, payload)
 
 
 def update_run_metadata(run_dir: Path, **updates: object) -> None:
@@ -4284,6 +4318,14 @@ def run_digest(report_paths: dict[str, Path]) -> dict:
 
 
 def persisted_run(run_id: str) -> dict | None:
+    if PERSONAL_STORE is not None:
+        metadata = PERSONAL_STORE.load(run_id)
+        if not metadata:
+            return None
+        run_dir = safe_run_directory(run_id)
+        if run_dir is not None:
+            metadata["report_paths"] = report_paths_for(run_dir)
+        return metadata
     return run_repository.persisted_run(
         run_id,
         runs_root=RUNS_ROOT,
@@ -4318,6 +4360,17 @@ def reject_nonfinite_json(value: str) -> None:
 
 
 def idempotent_run(key: str) -> dict | None:
+    if PERSONAL_STORE is not None:
+        identity = _personal_identity.get()
+        if identity is None:
+            return None
+        previous = PERSONAL_STORE.reservation(identity, key)
+        if previous is None:
+            return None
+        if previous[1] is not None:
+            from services.accounts import AccountError
+            raise AccountError(409, "idempotency_key_retired", "该幂等键对应的运行已删除。")
+        return PERSONAL_STORE.load(previous[0])
     return run_repository.idempotent_run(
         key,
         runs=runs,
@@ -4331,6 +4384,13 @@ def creation_response(run: dict, *, idempotent_replay: bool) -> dict:
 
 
 def run_snapshot(run_id: str) -> dict | None:
+    if PERSONAL_STORE is not None:
+        identity = _personal_identity.get()
+        run = PERSONAL_STORE.load(run_id)
+        if (not identity or run.get("principal") != identity["user_id"]
+                or run.get("workspace_id") != identity["workspace_id"]):
+            return None
+        return run
     return run_repository.run_snapshot(
         run_id,
         runs=runs,
@@ -5194,6 +5254,17 @@ class BridgeHandler(SimpleHTTPRequestHandler):
             )
             trace_package_id = command.trace_package_id
             execution_input = command.execution_input
+            if design_space_candidate_schema_identity == DESIGN_SPACE_CANDIDATES_SCHEMA_V2:
+                raise RequestValidationError(
+                    "The deployed TileSimCLI supports S6 candidate manifest v1.",
+                    "/design_space_candidates/schema_version",
+                    nested_schema_identity=DESIGN_SPACE_CANDIDATES_SCHEMA_V2,
+                )
+            runtime = overrides.get("runtime", {})
+            if scenario_id == "s1_des_example" and {"kv_capacity_tokens", "initial_kv_tokens", "kv_admission_watermark"} & runtime.keys():
+                trace = read_json_file(SCENARIOS[scenario_id]["trace"])
+                if trace:
+                    execution.validate_template_kv_admission(trace, runtime)
         except (ValueError, json.JSONDecodeError) as error:
             validation = request_validation_error(error)
             return write_error(
@@ -5332,7 +5403,10 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                         metadata["input_files"]["design_space_candidates"] = "input-design-space-candidates.json"
                     try:
                         run_dir.mkdir(parents=True, exist_ok=False)
-                        atomic_write_json(run_dir / "run-metadata.json", metadata)
+                        if PERSONAL_STORE is not None:
+                            PERSONAL_STORE.reserve(metadata)
+                        else:
+                            atomic_write_json(run_dir / "run-metadata.json", metadata)
                     except OSError as error:
                         reservation_error = error
                     else:
@@ -6099,27 +6173,39 @@ class BridgeHandler(SimpleHTTPRequestHandler):
 
         try:
             if is_terminal_run(run):
+                if PERSONAL_STORE is not None and not self.personal_session_check():
+                    return
                 if last_event_id < 2:
                     write_sse_event(self, event="run", event_id="2", data=public_run(run))
                 return
             if last_event_id < 1:
+                if PERSONAL_STORE is not None and not self.personal_session_check():
+                    return
                 write_sse_event(self, event="run", event_id="1", data=public_run(run))
 
             deadline = time.monotonic() + SSE_WAIT_TIMEOUT_SECONDS
             heartbeat_at = time.monotonic() + SSE_HEARTBEAT_SECONDS
+            session_check_at = time.monotonic() + 15
             while time.monotonic() < deadline:
-                time.sleep(0.1)
+                time.sleep(0.5 if PERSONAL_STORE is not None else 0.1)
+                if PERSONAL_STORE is not None and time.monotonic() >= session_check_at:
+                    if not self.personal_session_check():
+                        return
+                    session_check_at = time.monotonic() + 15
                 run = run_snapshot(run_id)
                 if run is None:
                     return
                 if is_terminal_run(run):
+                    if PERSONAL_STORE is not None and not self.personal_session_check():
+                        return
                     write_sse_event(self, event="run", event_id="2", data=public_run(run))
                     return
                 if time.monotonic() >= heartbeat_at:
                     self.wfile.write(b": keep-alive\n\n")
                     self.wfile.flush()
                     heartbeat_at = time.monotonic() + SSE_HEARTBEAT_SECONDS
-            write_sse_event(self, event="timeout", data={"run_id": run_id})
+            if PERSONAL_STORE is None or self.personal_session_check():
+                write_sse_event(self, event="timeout", data={"run_id": run_id})
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
 
@@ -6184,7 +6270,7 @@ class BridgeHandler(SimpleHTTPRequestHandler):
             )
 
         with runs_lock:
-            run = runs.get(run_id)
+            run = runs.get(run_id) if PERSONAL_STORE is None else None
             if run is None:
                 run = persisted_run(run_id)
             if run is None:
@@ -6199,7 +6285,7 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                     "A run can only be deleted after it reaches a terminal state.",
                     retryable=True,
                 )
-            if run.get("status") not in {"completed", "failed", "incomplete"}:
+            if run.get("status") not in {"completed", "failed", "cancelled", "incomplete"}:
                 return write_error(
                     self,
                     HTTPStatus.CONFLICT,
@@ -6207,6 +6293,12 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                     "A run can only be deleted after its terminal status is recorded.",
                     retryable=False,
                 )
+        if PERSONAL_STORE is not None:
+            if not PERSONAL_STORE.delete(_personal_identity.get(), run_id):
+                return write_error(self, HTTPStatus.CONFLICT, "run_not_terminal", "Run is not terminal.")
+            with runs_lock:
+                runs.pop(run_id, None)
+            return write_json(self, HTTPStatus.OK, {"run_id": run_id, "deleted": True})
         # Filesystem artifacts are only one part of the user-owned evidence
         # graph. Resolve and erase Agent Harness associations before removing
         # the run directory. The four SQLite stores cannot share a transaction;
@@ -6372,7 +6464,7 @@ class BridgeHandler(SimpleHTTPRequestHandler):
 
     def get_reports(self, run_id: str) -> None:
         with runs_lock:
-            run = runs.get(run_id)
+            run = runs.get(run_id) if PERSONAL_STORE is None else None
         if run is None:
             run = persisted_run(run_id)
         if run is None:
@@ -6385,7 +6477,27 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 "Run has not completed.",
                 retryable=True,
             )
-        reports = load_reports(run)
+        if PERSONAL_STORE is not None:
+            expected = PERSONAL_STORE.index(run_id)
+            reports = {}
+            run_dir = safe_run_directory(run_id)
+            if run_dir is None:
+                return self.integrity_error()
+            for key in expected:
+                definition = JSON_ARTIFACT_DEFINITIONS.get(key)
+                if not definition or not definition["report_kind"]:
+                    continue
+                path = run_dir / definition["file_name"]
+                try:
+                    inspected = run_repository.inspect_artifact(run_id, path, definition)
+                except run_repository.ArtifactContractError:
+                    return self.integrity_error()
+                if not self.matches_index(run_id, path, inspected, expected[key]):
+                    return self.integrity_error()
+                if inspected["content_status"] == "ready":
+                    reports[definition["report_kind"]] = inspected["value"]
+        else:
+            reports = load_reports(run)
         if "run" not in reports:
             return write_error(
                 self,
@@ -6395,6 +6507,17 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 retryable=False,
             )
         return write_json(self, HTTPStatus.OK, {"run_id": run_id, "reports": reports})
+
+    def integrity_error(self):
+        return write_error(self, HTTPStatus.CONFLICT, "artifact_integrity_mismatch",
+                           "Artifact does not match its published index.", retryable=False)
+
+    @staticmethod
+    def matches_index(run_id, path, inspected, expected):
+        body = inspected["body"]
+        return not path.is_symlink() and expected == (
+            run_id + "/" + path.name, inspected["schema_identity"], len(body), hashlib.sha256(body).hexdigest()
+        )
 
     def get_json_artifact(self, run_id: str, artifact: str) -> None:
         run_dir = safe_run_directory(run_id)
@@ -6423,6 +6546,10 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 field_path=error.json_pointer,
                 retryable=False,
             )
+        if PERSONAL_STORE is not None:
+            expected = PERSONAL_STORE.index(run_id).get(artifact)
+            if not self.matches_index(run_id, path, inspected, expected):
+                return self.integrity_error()
         return write_json_artifact_body(self, inspected["body"])
 
     def get_artifact_manifest(self, run_id: str) -> None:
@@ -6439,9 +6566,20 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 str(error),
                 retryable=False,
             )
+        if PERSONAL_STORE is not None:
+            actual = {entry["artifact_id"]: (run_id + "/" + entry["file_name"], entry["schema_identity"],
+                                            entry["bytes"], entry["sha256"]) for entry in manifest["artifacts"]}
+            if actual != PERSONAL_STORE.index(run_id):
+                return self.integrity_error()
         return write_json(self, HTTPStatus.OK, manifest)
 
     def list_runs(self) -> None:
+        if PERSONAL_STORE is not None:
+            identity = _personal_identity.get()
+            if identity is None:
+                return write_error(self, HTTPStatus.UNAUTHORIZED, "login_required", "请先登录。", retryable=False)
+            rows = PERSONAL_STORE.history(identity)
+            return write_json(self, HTTPStatus.OK, {"runs": [public_run(row) for row in rows]})
         with runs_lock:
             active = {run_id: public_run(run) for run_id, run in runs.items()}
         for run_dir in RUNS_ROOT.iterdir():
@@ -6463,7 +6601,16 @@ def main() -> None:
     if not 1 <= port <= 65_535:
         raise SystemExit("TILESIM_WEB_PORT must be an integer from 1 to 65535.")
     host = os.environ.get("TILESIM_WEB_HOST", "127.0.0.1")
-    server = ThreadingHTTPServer((host, port), BridgeHandler)
+    handler = BridgeHandler
+    if PERSONAL_STORE is not None:
+        from api.personal import handler_for
+
+        handler = handler_for(
+            sys.modules[__name__],
+            PERSONAL_STORE,
+            os.environ.get("TILESIM_PUBLIC_ORIGIN", ""),
+        )
+    server = ThreadingHTTPServer((host, port), handler)
     def warm_connection_cache() -> None:
         for read in (backend_identity, simulation_model_ids, agent_orchestration_capability_snapshot):
             try:

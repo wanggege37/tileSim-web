@@ -1,3 +1,4 @@
+import { accountKey } from "../../lib/account-storage";
 import { computed, ref } from "vue";
 import { listExplorations } from "./api";
 import type { AgentHarnessExplorationSession } from "../../contracts/generated/agent-harness";
@@ -8,7 +9,7 @@ const locked = ref(false);
 const binding = ref<{ contextRevision: string | null; runId: string | null } | null>(null);
 const expired = ref(false);
 let restoreGeneration = 0;
-const STORAGE_KEY = "tilesim.agent-exploration-lock";
+const STORAGE_KEY = accountKey("tilesim.agent-exploration-lock");
 export function shouldUnlockAfterCancel(state: unknown): boolean {
   return state === "cancelled";
 }

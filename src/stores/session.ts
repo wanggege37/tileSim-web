@@ -1,9 +1,10 @@
+import { accountKey } from "../lib/account-storage";
 import { computed, reactive, ref } from "vue";
 import { defineStore } from "pinia";
 import { isWorkspaceView, navItems, type WorkspaceView } from "../entities/navigation/model";
 import type { ExperimentSubmissionState } from "../entities/dashboard/types";
 
-const experimentSubmissionKey = "tilesim-web.experiment-submission.v1";
+const experimentSubmissionKey = accountKey("tilesim-web.experiment-submission.v1");
 
 function emptyExperimentSubmission(): ExperimentSubmissionState {
   return { payloadText: "", idempotencyKey: "", runId: "" };

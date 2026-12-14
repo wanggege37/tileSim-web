@@ -1,0 +1,358 @@
+{
+  "$schema": "./tilesim-capability-list.schema.json",
+  "schema_version": "tilesim.cli_skill.capability_list.v1",
+  "contract": {
+    "openapi": "../../bridge/contracts/openapi.json",
+    "api_version": "tilesim.bridge.api.v1",
+    "web_revision": "929839eb254ff115a10eba53410a70283636276d",
+    "schema_set_revision": "sha256:2d35ff6034a01375d6dff857a593778d52aa82c2dd7f8a49e46bb7dfa8c64a24"
+  },
+  "capabilities": {
+    "auth.login": {
+      "summary": "终端或本地 Agent 发起配对，经网页授权后使用 CLI，最长 10 分钟。",
+      "transport": "composite",
+      "effect": "write",
+      "generation": "manual",
+      "operation_ids": [
+        "cliSession",
+        "logoutCli"
+      ],
+      "contract_only_operation_ids": [
+        "approveCli",
+        "revokeAllCli"
+      ],
+      "requirements": [
+        "本地 Agent 使用 --agent，内网 HTTP 试用另加 --http-trial。只批准本人发起的任务。令牌仅留进程内存，输入 exit 撤销授权。"
+      ]
+    },
+    "site.doctor": {
+      "summary": "核对 API 版本、契约修订、后端就绪和构建身份。",
+      "transport": "composite",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["manifest", "health"]
+    },
+    "site.catalog": {
+      "summary": "查询场景、模型、精度、GPU 参与方式和当前可提交的输入来源。",
+      "transport": "composite",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["catalog", "capabilities"]
+    },
+    "experiment.fields": {
+      "summary": "读取实验字段的类型、条件、默认值、所属子系统和请求路径。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["experimentSchema"],
+      "probe_operation_ids": ["manifest"]
+    },
+    "experiment.template": {
+      "summary": "按场景读取模板中的运行时请求和拓扑。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["getTemplate"],
+      "probe_operation_ids": ["catalog"]
+    },
+    "experiment.validate": {
+      "summary": "离线校验 CreateRunRequest，再按实时实验描述符检查字段可用性。",
+      "transport": "composite",
+      "effect": "validate",
+      "generation": "manual",
+      "operation_ids": ["experimentSchema"],
+      "contract_only_operation_ids": ["createRun"],
+      "requirements": ["仅用 createRun 的请求 Schema，校验阶段不得调用提交接口。"]
+    },
+    "experiment.design_space": {
+      "summary": "在实验请求中传入设计空间候选，读取运行返回的候选报告。",
+      "transport": "composite",
+      "effect": "write",
+      "generation": "explicit",
+      "operation_ids": ["createRun", "getArtifactManifest", "getArtifact"],
+      "probe_operation_ids": ["catalog", "experimentSchema"],
+      "requirements": ["按 design_space_candidates 的正式 Schema 提交。", "从运行工件清单确认设计空间工件的可用性。"]
+    },
+    "trace.list": {
+      "summary": "读取站点登记的 Trace package 和提交能力。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["tracePackages"]
+    },
+    "trace.inspect": {
+      "summary": "检查一个已登记的 Trace package。",
+      "transport": "bridge",
+      "effect": "validate",
+      "generation": "explicit",
+      "operation_ids": ["inspectTracePackage"],
+      "probe_operation_ids": ["tracePackages"],
+      "requirements": ["目录能力为 available，且 package_id 出现在目录中。"]
+    },
+    "operator.describe": {
+      "summary": "读取算子替换方式、模型执行流、实例、示例和准入状态。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["operatorExecution"]
+    },
+    "operator.validate": {
+      "summary": "对准备提交的算子替换请求执行真实 CLI 准入校验。",
+      "transport": "bridge",
+      "effect": "compute",
+      "generation": "explicit",
+      "operation_ids": ["validateOperatorExecution"],
+      "probe_operation_ids": ["operatorExecution", "health"],
+      "requirements": [
+        "等当前执行方式完成准入探测。",
+        "核对模型、版本、阶段和实例。",
+        "按运行时规则提交适用的 DES 和 custom_inputs。"
+      ]
+    },
+    "run.create": {
+      "summary": "提交一次仿真并返回运行标识。",
+      "transport": "bridge",
+      "effect": "write",
+      "generation": "explicit",
+      "operation_ids": ["createRun"],
+      "probe_operation_ids": ["health", "manifest", "experimentSchema"],
+      "requirements": ["保留 Idempotency-Key。", "断线重试复用原键和同一规范化请求。", "成功受理后记录 run_id。"]
+    },
+    "run.list": {
+      "summary": "查询站点运行记录。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["listRuns"]
+    },
+    "run.get": {
+      "summary": "查询一个运行的状态和失败详情。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["getRun"]
+    },
+    "run.events": {
+      "summary": "读取运行状态 SSE 并用事件 ID 续读。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["getRunEvents"],
+      "probe_operation_ids": ["manifest"]
+    },
+    "run.wait": {
+      "summary": "在明确的超时内等待运行终态，事件流不可用时轮询同一运行。",
+      "transport": "composite",
+      "effect": "read",
+      "generation": "manual",
+      "operation_ids": ["getRunEvents", "getRun"],
+      "requirements": [
+        "优先 SSE，重连携带 Last-Event-ID。",
+        "终态以运行契约为准。",
+        "等待超时返回原 run_id，不再次提交。"
+      ]
+    },
+    "run.rename": {
+      "summary": "更新一条运行记录的名称。",
+      "transport": "bridge",
+      "effect": "write",
+      "generation": "explicit",
+      "operation_ids": ["renameRun"]
+    },
+    "run.cancel": {
+      "summary": "按运行身份提交取消，继续查询直到获得实际状态。",
+      "transport": "bridge",
+      "effect": "write",
+      "generation": "explicit",
+      "operation_ids": ["cancelRun"],
+      "probe_operation_ids": ["getRun", "health", "manifest"],
+      "requirements": ["按 OpenAPI 提供 Idempotency-Key 和运行身份绑定。"]
+    },
+    "run.delete": {
+      "summary": "删除指定的运行记录。",
+      "transport": "bridge",
+      "effect": "delete",
+      "generation": "explicit",
+      "operation_ids": ["deleteRun"],
+      "requirements": ["由操作者明确指定 run_id。"]
+    },
+    "report.list": {
+      "summary": "读取一次运行的报告集合。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["getReports"]
+    },
+    "artifact.list": {
+      "summary": "列出工件及其身份、SHA-256、格式支持和内容状态。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["getArtifactManifest"]
+    },
+    "artifact.get": {
+      "summary": "读取并验证工件原始字节，保留 64 位计数和时间精度。",
+      "transport": "composite",
+      "effect": "read",
+      "generation": "manual",
+      "operation_ids": ["getArtifactManifest", "getArtifact"],
+      "requirements": ["先确认清单 run_id、工件状态和 schema_identity。", "先验证原始字节 SHA-256，再无损解析 JSON。"]
+    },
+    "replay.read": {
+      "summary": "读取运行级回放工件及报告中提供的时间和事件数据。",
+      "transport": "composite",
+      "effect": "read",
+      "generation": "manual",
+      "operation_ids": ["getArtifactManifest", "getArtifact"],
+      "requirements": [
+        "按清单查找 execution-replay 并遵循 artifact.get 的验收规则。",
+        "区分零事件、缺席、未覆盖和格式不支持。"
+      ]
+    },
+    "calibration.rules": {
+      "summary": "读取证据地图和校准规则。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["week7EvidenceMap"],
+      "requirements": ["与其他 Week 7 操作串行，处理 429。"]
+    },
+    "calibration.examples": {
+      "summary": "执行固定校准或编排示例。",
+      "transport": "composite",
+      "effect": "compute",
+      "generation": "explicit",
+      "operation_ids": ["runWeek7CalibrationExample", "runWeek7OrchestrationExample"],
+      "probe_operation_ids": ["health", "week7EvidenceMap"],
+      "requirements": ["示例单独执行，遵循证据地图、校准、编排的顺序。"]
+    },
+    "agent.describe": {
+      "summary": "发现 Evidence Agent、编排目录、Provider 和 Harness 能力。",
+      "transport": "composite",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": [
+        "assistantModelDescriptor",
+        "evidenceAgentCapabilities",
+        "agentOrchestrationCapabilities",
+        "agentHarnessCapabilities",
+        "agentHarnessTools"
+      ]
+    },
+    "agent.evidence_analysis": {
+      "summary": "请求针对一次运行的证据分析。",
+      "transport": "bridge",
+      "effect": "compute",
+      "generation": "disabled",
+      "operation_ids": ["createEvidenceAnalysis"],
+      "probe_operation_ids": ["evidenceAgentCapabilities"],
+      "requirements": ["需要可用 Provider 和对应证据。"]
+    },
+    "agent.run_intake": {
+      "summary": "预览 Agent 的 Run Intake 请求绑定。",
+      "transport": "bridge",
+      "effect": "validate",
+      "generation": "disabled",
+      "operation_ids": ["previewAgentRunIntake"],
+      "probe_operation_ids": ["agentOrchestrationCapabilities"]
+    },
+    "agent.harness": {
+      "summary": "发现草稿、审批、执行和批处理等既有 Harness 工作流。",
+      "transport": "composite",
+      "effect": "write",
+      "generation": "disabled",
+      "operation_ids": [
+        "createAgentHarnessDraft",
+        "validateAgentHarnessDraft",
+        "createAgentHarnessDraftApproval",
+        "submitAgentExecution",
+        "createBatch",
+        "createOptimizationSession",
+        "startAgentFlow",
+        "agentExplorationPlan"
+      ],
+      "probe_operation_ids": ["agentHarnessCapabilities", "agentHarnessTools"],
+      "requirements": ["按 Harness 契约独立核对权限、审批、预算和部署边界。"]
+    },
+    "browser.experiment": {
+      "summary": "操作表单、拓扑画布和阶段控件，核对页面与等价 JSON。",
+      "transport": "browser",
+      "effect": "ui",
+      "generation": "manual"
+    },
+    "browser.replay": {
+      "summary": "执行可视回放、拖动时间游标、切换轨道并截图。",
+      "transport": "browser",
+      "effect": "ui",
+      "generation": "manual"
+    }
+  },
+  "observations": [
+    {
+      "site": "http://10.26.65.251:5175/",
+      "observed_on": "2026-12-12",
+      "web_revision": "929839eb254ff115a10eba53410a70283636276d",
+      "backend_revision": "acae08901fdae63678cfb1fb8cc73c49edb9444f",
+      "schema_set_revision": "sha256:e80be2fec5eb009c0c23086bc816fadb59e551d1fb5e40d4c060205667a41c6a",
+      "checks": {
+        "site.doctor": {
+          "state": "verified",
+          "evidence": "部署标记与 manifest 匹配，health 报告 execution_ready、versions_match 和 state_digests_match 为 true。"
+        },
+        "site.catalog": {
+          "state": "verified",
+          "evidence": "catalog 和 capabilities 返回 6 个场景，default/DES、gpu_free、synthetic_trace 及 S0/S1/S6 覆盖项。Cycle、真实 trace 和兼容 harness trace 提交均未开放。"
+        },
+        "experiment.fields": {
+          "state": "verified",
+          "evidence": "experiment-schema 返回受控字段描述符，契约修订与 manifest 一致。"
+        },
+        "experiment.template": { "state": "verified", "evidence": "s1_des_example 模板返回运行时与拓扑输入。" },
+        "experiment.design_space": {
+          "state": "advertised",
+          "evidence": "catalog 声明 built_in_synthetic 和 strict_s6_manifest，未专项提交候选。"
+        },
+        "trace.list": {
+          "state": "verified",
+          "evidence": "目录可读取，当前为空，原因 trace_package_root_not_configured。"
+        },
+        "trace.inspect": { "state": "unavailable", "evidence": "当前未配置 Trace package 根目录。" },
+        "operator.describe": {
+          "state": "verified",
+          "evidence": "GET 返回模型目录，kernel_strategy、tilelang_source、execution_partition 从 admission_pending 转为 available。"
+        },
+        "operator.validate": {
+          "state": "advertised",
+          "evidence": "后端报告隔离准入与证据消费探测通过，本轮未对用户请求调用校验 POST。"
+        },
+        "run.create": {
+          "state": "verified",
+          "evidence": "前次部署验收通过 POST /api/runs 创建标准 DES 运行 run-20261211-165434-cc0b8b5c，终态 completed。"
+        },
+        "run.events": { "state": "verified", "evidence": "该运行返回 text/event-stream，含终态事件 id 2。" },
+        "run.cancel": { "state": "not_tested", "evidence": "本轮只读探测，未取消运行。" },
+        "run.delete": { "state": "not_tested", "evidence": "本轮只读探测，未删除运行。" },
+        "report.list": { "state": "verified", "evidence": "该运行报告列表返回 HTTP 200。" },
+        "artifact.list": { "state": "verified", "evidence": "工件清单绑定该运行，execution-replay 状态 ready。" },
+        "artifact.get": {
+          "state": "verified",
+          "evidence": "下载 execution-replay 原始字节并与清单 SHA-256 对照一致。"
+        },
+        "replay.read": {
+          "state": "verified",
+          "evidence": "回放工件 schema_identity 为 tilesim.execution_replay.v1，含仿真时间边界、Fabric 与集合通信数据。"
+        },
+        "calibration.rules": { "state": "verified", "evidence": "并行探测曾返回 429，随后单独读取返回 200。" },
+        "agent.describe": {
+          "state": "verified",
+          "evidence": "编排目录为 published，Harness 描述可读，助手和证据 Provider 未配置。"
+        },
+        "agent.evidence_analysis": { "state": "unavailable", "evidence": "描述符返回 provider_unavailable。" },
+        "agent.harness": {
+          "state": "advertised",
+          "evidence": "描述符声明单机 local-dev 工作流，未验证运行、审批或自动探索。"
+        }
+      }
+    }
+  ]
+}

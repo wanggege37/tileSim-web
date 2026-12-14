@@ -1,0 +1,740 @@
+{
+  "apiVersion": "tilesim.bridge.api.v1",
+  "schemaRevision": "sha256:2d35ff6034a01375d6dff857a593778d52aa82c2dd7f8a49e46bb7dfa8c64a24",
+  "apiPath": "/api",
+  "commands": {
+    "auth.login": {
+      "summary": "终端或本地 Agent 发起配对，经网页授权后使用 CLI，最长 10 分钟。",
+      "effect": "write",
+      "generation": "manual",
+      "requirements": [
+        "本地 Agent 使用 --agent，内网 HTTP 试用另加 --http-trial。只批准本人发起的任务。令牌仅留进程内存，输入 exit 撤销授权。"
+      ],
+      "operations": [
+        {
+          "id": "cliSession",
+          "method": "GET",
+          "path": "/auth/cli/session",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "logoutCli",
+          "method": "DELETE",
+          "path": "/auth/cli/session",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "site.doctor": {
+      "summary": "核对 API 版本、契约修订、后端就绪和构建身份。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "manifest",
+          "method": "GET",
+          "path": "/manifest",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "health",
+          "method": "GET",
+          "path": "/health",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "site.catalog": {
+      "summary": "查询场景、模型、精度、GPU 参与方式和当前可提交的输入来源。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "catalog",
+          "method": "GET",
+          "path": "/catalog",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "capabilities",
+          "method": "GET",
+          "path": "/capabilities",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "experiment.fields": {
+      "summary": "读取实验字段的类型、条件、默认值、所属子系统和请求路径。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "experimentSchema",
+          "method": "GET",
+          "path": "/experiment-schema",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "experiment.template": {
+      "summary": "按场景读取模板中的运行时请求和拓扑。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "getTemplate",
+          "method": "GET",
+          "path": "/templates/{scenario_id}",
+          "parameters": [
+            {
+              "name": "scenario_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "experiment.validate": {
+      "summary": "离线校验 CreateRunRequest，再按实时实验描述符检查字段可用性。",
+      "effect": "validate",
+      "generation": "manual",
+      "requirements": [
+        "仅用 createRun 的请求 Schema，校验阶段不得调用提交接口。"
+      ],
+      "operations": [
+        {
+          "id": "experimentSchema",
+          "method": "GET",
+          "path": "/experiment-schema",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "experiment.design_space": {
+      "summary": "在实验请求中传入设计空间候选，读取运行返回的候选报告。",
+      "effect": "write",
+      "generation": "explicit",
+      "requirements": [
+        "按 design_space_candidates 的正式 Schema 提交。",
+        "从运行工件清单确认设计空间工件的可用性。"
+      ],
+      "operations": [
+        {
+          "id": "createRun",
+          "method": "POST",
+          "path": "/runs",
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+              }
+            }
+          ],
+          "bodyRequired": true
+        },
+        {
+          "id": "getArtifactManifest",
+          "method": "GET",
+          "path": "/runs/{run_id}/artifacts",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getArtifact",
+          "method": "GET",
+          "path": "/runs/{run_id}/files/{artifact_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "artifact_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "trace.list": {
+      "summary": "读取站点登记的 Trace package 和提交能力。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "tracePackages",
+          "method": "GET",
+          "path": "/trace-packages",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "trace.inspect": {
+      "summary": "检查一个已登记的 Trace package。",
+      "effect": "validate",
+      "generation": "explicit",
+      "requirements": [
+        "目录能力为 available，且 package_id 出现在目录中。"
+      ],
+      "operations": [
+        {
+          "id": "inspectTracePackage",
+          "method": "POST",
+          "path": "/trace-packages/{package_id}/inspect",
+          "parameters": [
+            {
+              "name": "package_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "operator.describe": {
+      "summary": "读取算子替换方式、模型执行流、实例、示例和准入状态。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "operatorExecution",
+          "method": "GET",
+          "path": "/operator-execution",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "operator.validate": {
+      "summary": "对准备提交的算子替换请求执行真实 CLI 准入校验。",
+      "effect": "compute",
+      "generation": "explicit",
+      "requirements": [
+        "等当前执行方式完成准入探测。",
+        "核对模型、版本、阶段和实例。",
+        "按运行时规则提交适用的 DES 和 custom_inputs。"
+      ],
+      "operations": [
+        {
+          "id": "validateOperatorExecution",
+          "method": "POST",
+          "path": "/operator-execution/validate",
+          "parameters": [],
+          "bodyRequired": true
+        }
+      ]
+    },
+    "run.create": {
+      "summary": "提交一次仿真并返回运行标识。",
+      "effect": "write",
+      "generation": "explicit",
+      "requirements": [
+        "保留 Idempotency-Key。",
+        "断线重试复用原键和同一规范化请求。",
+        "成功受理后记录 run_id。"
+      ],
+      "operations": [
+        {
+          "id": "createRun",
+          "method": "POST",
+          "path": "/runs",
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+              }
+            }
+          ],
+          "bodyRequired": true
+        }
+      ]
+    },
+    "run.list": {
+      "summary": "查询站点运行记录。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "listRuns",
+          "method": "GET",
+          "path": "/runs",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "run.get": {
+      "summary": "查询一个运行的状态和失败详情。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "getRun",
+          "method": "GET",
+          "path": "/runs/{run_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "run.events": {
+      "summary": "读取运行状态 SSE 并用事件 ID 续读。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "getRunEvents",
+          "method": "GET",
+          "path": "/runs/{run_id}/events",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Last-Event-ID",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "enum": [
+                  "0",
+                  "1",
+                  "2"
+                ]
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "run.wait": {
+      "summary": "在明确的超时内等待运行终态，事件流不可用时轮询同一运行。",
+      "effect": "read",
+      "generation": "manual",
+      "requirements": [
+        "优先 SSE，重连携带 Last-Event-ID。",
+        "终态以运行契约为准。",
+        "等待超时返回原 run_id，不再次提交。"
+      ],
+      "operations": [
+        {
+          "id": "getRunEvents",
+          "method": "GET",
+          "path": "/runs/{run_id}/events",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Last-Event-ID",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "enum": [
+                  "0",
+                  "1",
+                  "2"
+                ]
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getRun",
+          "method": "GET",
+          "path": "/runs/{run_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "run.rename": {
+      "summary": "更新一条运行记录的名称。",
+      "effect": "write",
+      "generation": "explicit",
+      "operations": [
+        {
+          "id": "renameRun",
+          "method": "POST",
+          "path": "/runs/{run_id}/name",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": true
+        }
+      ]
+    },
+    "run.cancel": {
+      "summary": "按运行身份提交取消，继续查询直到获得实际状态。",
+      "effect": "write",
+      "generation": "explicit",
+      "requirements": [
+        "按 OpenAPI 提供 Idempotency-Key 和运行身份绑定。"
+      ],
+      "operations": [
+        {
+          "id": "cancelRun",
+          "method": "POST",
+          "path": "/runs/{run_id}/cancel",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+              }
+            }
+          ],
+          "bodyRequired": true
+        }
+      ]
+    },
+    "run.delete": {
+      "summary": "删除指定的运行记录。",
+      "effect": "delete",
+      "generation": "explicit",
+      "requirements": [
+        "由操作者明确指定 run_id。"
+      ],
+      "operations": [
+        {
+          "id": "deleteRun",
+          "method": "DELETE",
+          "path": "/runs/{run_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "report.list": {
+      "summary": "读取一次运行的报告集合。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "getReports",
+          "method": "GET",
+          "path": "/runs/{run_id}/reports",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "artifact.list": {
+      "summary": "列出工件及其身份、SHA-256、格式支持和内容状态。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "getArtifactManifest",
+          "method": "GET",
+          "path": "/runs/{run_id}/artifacts",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "artifact.get": {
+      "summary": "读取并验证工件原始字节，保留 64 位计数和时间精度。",
+      "effect": "read",
+      "generation": "manual",
+      "requirements": [
+        "先确认清单 run_id、工件状态和 schema_identity。",
+        "先验证原始字节 SHA-256，再无损解析 JSON。"
+      ],
+      "operations": [
+        {
+          "id": "getArtifactManifest",
+          "method": "GET",
+          "path": "/runs/{run_id}/artifacts",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getArtifact",
+          "method": "GET",
+          "path": "/runs/{run_id}/files/{artifact_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "artifact_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "replay.read": {
+      "summary": "读取运行级回放工件及报告中提供的时间和事件数据。",
+      "effect": "read",
+      "generation": "manual",
+      "requirements": [
+        "按清单查找 execution-replay 并遵循 artifact.get 的验收规则。",
+        "区分零事件、缺席、未覆盖和格式不支持。"
+      ],
+      "operations": [
+        {
+          "id": "getArtifactManifest",
+          "method": "GET",
+          "path": "/runs/{run_id}/artifacts",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getArtifact",
+          "method": "GET",
+          "path": "/runs/{run_id}/files/{artifact_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "artifact_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "calibration.rules": {
+      "summary": "读取证据地图和校准规则。",
+      "effect": "read",
+      "generation": "default",
+      "requirements": [
+        "与其他 Week 7 操作串行，处理 429。"
+      ],
+      "operations": [
+        {
+          "id": "week7EvidenceMap",
+          "method": "GET",
+          "path": "/week7/evidence-map",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "calibration.examples": {
+      "summary": "执行固定校准或编排示例。",
+      "effect": "compute",
+      "generation": "explicit",
+      "requirements": [
+        "示例单独执行，遵循证据地图、校准、编排的顺序。"
+      ],
+      "operations": [
+        {
+          "id": "runWeek7CalibrationExample",
+          "method": "POST",
+          "path": "/week7/calibration-example",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "runWeek7OrchestrationExample",
+          "method": "POST",
+          "path": "/week7/orchestration-example",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "agent.describe": {
+      "summary": "发现 Evidence Agent、编排目录、Provider 和 Harness 能力。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "assistantModelDescriptor",
+          "method": "GET",
+          "path": "/agent/assistant-model",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "evidenceAgentCapabilities",
+          "method": "GET",
+          "path": "/agent/evidence-capabilities",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "agentOrchestrationCapabilities",
+          "method": "GET",
+          "path": "/agent/orchestration-capabilities",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "agentHarnessCapabilities",
+          "method": "GET",
+          "path": "/agent/harness-capabilities",
+          "parameters": [],
+          "bodyRequired": false
+        },
+        {
+          "id": "agentHarnessTools",
+          "method": "GET",
+          "path": "/agent/tools",
+          "parameters": [],
+          "bodyRequired": false
+        }
+      ]
+    }
+  }
+}

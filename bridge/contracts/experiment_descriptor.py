@@ -119,8 +119,8 @@ DESIGN_SPACE_CANDIDATE_SCHEMA_OPTIONS = (
     },
     {
         "schema_identity": DESIGN_SPACE_CANDIDATES_SCHEMA_V2,
-        "available": True,
-        "unavailable_reason": None,
+        "available": False,
+        "unavailable_reason": "backend_candidate_manifest_v2_not_supported",
         "default_when_omitted": False,
     },
 )

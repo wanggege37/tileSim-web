@@ -57,6 +57,10 @@ Agent Harness 阶段 5 local-dev 批处理已通过 `LOCAL_PHASE5_PASS`，但仍
 
 ### 契约审计（`contracts/`）
 
+- [TileSim CLI 封装前仿真与接口验收报告](contracts/TILESIM_CLI_PRE_RELEASE_TEST_REPORT_2026-12-12.md)
+
+- [`TILESIM_CAPABILITY_LIST.md`](contracts/TILESIM_CAPABILITY_LIST.md) 记录 CLI 与 Skill 的能力发现、生成规则及实测范围。
+
 - [`F6B_WEEK8_CONTRACT_GAPS.md`](contracts/F6B_WEEK8_CONTRACT_GAPS.md)：Week 8 证据链契约缺口。
 - [`F7_CONTRACT_AUDIT.md`](contracts/F7_CONTRACT_AUDIT.md)：F7 fabric slice 契约审计。
 - [`F8_EXPERIMENT_ORCHESTRATION_AUDIT.md`](contracts/F8_EXPERIMENT_ORCHESTRATION_AUDIT.md)：实验编排契约审计。
@@ -76,6 +80,16 @@ Agent Harness 阶段 5 local-dev 批处理已通过 `LOCAL_PHASE5_PASS`，但仍
 - [`traces/TRACE_PACKAGE_WEB_PROTOTYPE.md`](features/traces/TRACE_PACKAGE_WEB_PROTOTYPE.md)：Trace package Web 原型说明。
 
 ### 架构、部署与研究
+
+- [当前 5175 内网 HTTP 试用](deployment/PERSONAL_HTTP_TRIAL.md) 记录实际入口、Skill 下载、Agent 调用 CLI 的网页授权方式、账号限制、备份与检查、验证结果及回滚。旧站已停，正式 HTTPS 暂缓。
+
+- [个人版内网发布手册](deployment/PERSONAL_RELEASE.md) 说明 Ubuntu 22.04 离线包校验与安装、后端构建、独立环境、Nginx 和 systemd 配置、上线与回退步骤。
+
+- [个人工作区、CLI 与只读管理后台验收手册](deployment/PERSONAL_BRIDGE_LAB.md) 说明域名和证书的申请渠道、个人版构建、自助注册、找回密码、停用和账号审计、HTTPS 终端配对、后台授权与撤销、独立建库、数据库分权、测试与离线恢复演练。
+
+- [内网多人服务核查与验收基线](deployment/MULTIUSER_SECURITY_CURRENT_BASELINE.md) 记录内网自助注册方案、5175 主机复核、发布包校验、目标机仿真与异机恢复实测、基础设施依赖、逐阶段验收及回滚预案。实施状态以此基线与交接记录为准。
+
+- [`deployment/MULTIUSER_SECURITY_AND_DURABLE_STORAGE_ROADMAP_2026-12-13.md`](deployment/MULTIUSER_SECURITY_AND_DURABLE_STORAGE_ROADMAP_2026-12-13.md)：从当前单机文件记录逐步改造成内网多人服务的 HTTPS、身份、个人隔离和后台只读权限、PostgreSQL、工件存储、备份恢复和无历史数据迁移路线图。
 
 - [`architecture/FRONTEND_PROTOTYPE_DESIGN.md`](architecture/FRONTEND_PROTOTYPE_DESIGN.md)：桌面端页面职责、关键流程线框、交互状态和原型验收草案。
 - [`architecture/UI_REDESIGN_ROADMAP_2026-11-30.md`](architecture/UI_REDESIGN_ROADMAP_2026-11-30.md)：仿真实验台全面 UI/UX 改造路线图，涵盖信息架构、视觉系统、可视化、分阶段交付、可访问性和验收矩阵。

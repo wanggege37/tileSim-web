@@ -494,6 +494,16 @@ def validate_custom_inputs(value: object) -> dict:
             if len(request["participants"]) != request["tp_degree"] or len(set(request["participants"])) != len(request["participants"]):
                 raise RequestValidationError("dynamic participants must be distinct and match tp_degree.", pointer_for_label(f"{label}.participants"))
 
+    policy = trace["policy"]
+    if engine == "legacy_generic" and "dense_execution" not in trace and "kv_capacity_tokens" in policy:
+        capacity = policy["kv_capacity_tokens"]
+        occupied = policy.get("initial_kv_tokens", 0)
+        if all(request.get("kv_tokens", 0) > capacity - occupied for request in trace["requests"]):
+            raise RequestValidationError(
+                "No request fits the initial KV capacity.",
+                f"{engine_path}/policy/kv_capacity_tokens",
+            )
+
     topology = value["topology"]
     reject_unknown_fields(
         topology,
@@ -545,6 +555,7 @@ def validate_custom_inputs(value: object) -> dict:
         if not isinstance(values, list) or len(values) > maximum:
             raise ValueError(f"topology.topology.{key} must be a list with at most {maximum} entries.")
     domain_ids: set[str] = set()
+    device_ids: set[str] = set()
     for index, device in enumerate(topology_root["devices"]):
         if not isinstance(device, dict):
             raise ValueError(f"topology.topology.devices[{index}] must be an object.")
@@ -559,14 +570,22 @@ def validate_custom_inputs(value: object) -> dict:
             {"device_id", "device_type", "group_id"},
             required_nonempty={"device_id"},
         )
-    if dynamic:
-        device_ids = {device.get("device_id") for device in topology_root["devices"]}
-        for index, request in enumerate(trace["requests"]):
-            if any(participant not in device_ids for participant in request["participants"]):
-                raise RequestValidationError(
-                    "dynamic participants must reference topology devices.",
-                    f"/custom_inputs/runtime_trace/requests/{index}/participants",
-                )
+        device_id = device.get("device_id")
+        if not device_id or device_id in device_ids:
+            raise RequestValidationError(
+                "Topology device IDs must be nonempty and unique.",
+                f"/custom_inputs/topology/topology/devices/{index}/device_id",
+            )
+        device_ids.add(device_id)
+    for index, request in enumerate(trace["requests"]):
+        if "participants" not in request:
+            continue
+        participants = request["participants"]
+        pointer = f"{engine_path}/requests/{index}/participants"
+        if len(participants) != request.get("tp_degree", 1) or len(set(participants)) != len(participants):
+            raise RequestValidationError("Participants must be unique and match tp_degree.", pointer)
+        if any(participant not in device_ids for participant in participants):
+            raise RequestValidationError("Participants must reference topology devices.", pointer)
     for index, binding in enumerate(topology_root["module_bindings"]):
         if not isinstance(binding, dict):
             raise ValueError(f"topology.topology.module_bindings[{index}] must be an object.")
@@ -632,6 +651,12 @@ def validate_custom_inputs(value: object) -> dict:
             {"link_id", "src_device", "dst_device", "domain_id"},
             required_nonempty={"src_device", "dst_device", "domain_id"},
         )
+        for endpoint in ("src_device", "dst_device"):
+            if link.get(endpoint) not in device_ids:
+                raise RequestValidationError(
+                    "Link endpoints must reference topology devices.",
+                    pointer_for_label(f"{link_label}.{endpoint}"),
+                )
         validate_optional_numbers(
             link,
             link_label,

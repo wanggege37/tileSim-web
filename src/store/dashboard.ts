@@ -158,7 +158,7 @@ async function synchronizeNavigation(view: string, requestedRunId: string | null
   // behind (`DEF-BUSY-RACE-001`), while a superseded request can no longer write `state.busy` at all.
   const busyClaim = acquireNavigationBusy(synchronizationRevision);
   try {
-    if (view === "evidence_lab") return;
+    if (view === "evidence_lab" || view === "skill_guide") return;
     if (view === "history") void runs.loadHistory();
     if (requestedRunId === state.runId) return;
     if (!requestedRunId) {

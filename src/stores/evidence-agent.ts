@@ -1,3 +1,4 @@
+import { accountKey } from "../lib/account-storage";
 import { reactive, ref } from "vue";
 import { defineStore } from "pinia";
 import type {
@@ -9,7 +10,7 @@ import type {
 } from "../entities/evidence-agent";
 import { EvidenceAgentContractError } from "../entities/evidence-agent";
 
-const storageKey = "tilesim-web.evidence-agent-submission.v1";
+const storageKey = accountKey("tilesim-web.evidence-agent-submission.v1");
 
 function restorePending(): RetainedEvidenceAgentSubmission | null {
   try {

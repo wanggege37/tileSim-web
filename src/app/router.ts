@@ -18,6 +18,7 @@ export const routeViewIds = [
   "design_space",
   "history",
   "experiment",
+  "skill_guide",
 ] as const;
 
 export type RouteViewId = (typeof routeViewIds)[number];
@@ -153,6 +154,12 @@ export const router = createRouter({
       path: "/experiment",
       name: "experiment",
       component: () => import("../views/ExperimentView.vue"),
+      meta: { workspace: "professional" },
+    },
+    {
+      path: "/skill",
+      name: "skill_guide",
+      component: () => import("../views/SkillGuideView.vue"),
       meta: { workspace: "professional" },
     },
     { path: "/:pathMatch(.*)*", redirect: "/overview" },

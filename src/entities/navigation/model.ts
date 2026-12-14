@@ -1,6 +1,7 @@
 export const navItems = [
   { id: "overview", group: "工作台", label: "运行概览", description: "结论与关键数字" },
   { id: "history", group: "工作台", label: "运行记录", description: "查找、打开与对比" },
+  { id: "skill_guide", group: "工作台", label: "TileSim Skill", description: "下载 Skill，查看安装和使用指南" },
   { id: "execution", group: "分析", label: "执行与资源", description: "请求经过的环节与资源状态" },
   { id: "metrics", group: "分析", label: "性能与瓶颈", description: "速度、等待与慢请求原因" },
   { id: "validation", group: "分析", label: "结果可信度", description: "结果来源与边界" },

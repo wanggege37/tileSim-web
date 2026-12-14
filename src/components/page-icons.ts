@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Braces,
   ChartNoAxesCombined,
   FileSearch,
@@ -24,4 +25,5 @@ export const pageIcons = {
   evidence_agent: FileSearch,
   evidence_lab: ScanSearch,
   history: History,
+  skill_guide: BookOpen,
 };

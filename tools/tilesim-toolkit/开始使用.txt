@@ -1,0 +1,16 @@
+TileSim 工具包 · CLI + Skill
+
+1. 完整解压 ZIP。电脑上需要 Node.js 20.3 或更新版本，可用 node --version 查看。
+2. 登录 TileSim 的 /skill 页面。内网试用使用 HTTP，工具包、授权信息和结果可能被截取或篡改，请勿处理敏感数据。
+3. 在解压目录运行 node install.mjs --agent codex 或 node install.mjs --agent claude。安装会更新该 Agent 的同名 Skill。
+   Windows 双击 install.cmd 可同时安装两个。其他 Agent 可使用 node install.mjs --skills-dir "<Skill 目录>"。
+4. 新开对话，告诉 Agent 使用 tilesim-cli 访问 /skill 页显示的站点。例如：
+   请用 tilesim-cli 访问 http://10.26.65.251:5175，发起内网 HTTP 试用配对，授权后先查询有哪些可用仿真。
+5. 打开本次任务的配对链接，在 2 分钟内核对账号并授权。默认只读，提交实验需要勾选管理本人运行。
+   授权最长 10 分钟。执行 exit、在网页撤销授权或退出登录可结束访问。不要向 Agent 提供密码、Cookie 或令牌。
+
+手动使用 CLI 时，无需安装 Skill。请在解压目录运行 /skill 页的本站命令。
+   内网试用  node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url http://10.26.65.251:5175 --http-trial auth login
+   HTTPS    node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url https://<approved-host> auth login
+将本人终端的配对码填入网页并授权，回到终端核对账号和权限，输入 confirm，再逐行输入 site doctor、run list，完成后输入 exit。
+CLI 自带依赖，汇报模板在 tilesim-cli/references/reporting.md。

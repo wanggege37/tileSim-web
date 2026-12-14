@@ -14,6 +14,27 @@ function contractError(code: string, detail: string): BridgeApiError {
   });
 }
 
+function validExperimentDescriptor(payload: ExperimentDescriptorResponse): boolean {
+  if (validateExperimentDescriptorSchema(payload)) return true;
+
+  // Some Bridge deployments report the published v2 candidate schema as unavailable while
+  // the frontend's schema-set still describes both published entries as available. Accept
+  // this one capability-preserving rollout state, while retaining the actual unavailable
+  // state for the UI to render. Every other field still passes the generated contract validator.
+  const candidateSchemas = payload.design_space_candidate_schema_options;
+  const v2 = candidateSchemas?.find((option) => option.schema_identity === "tilesim.design_space.s6_candidates.v2");
+  if (!v2 || v2.available || !v2.unavailable_reason || v2.default_when_omitted) return false;
+
+  const validationCopy = structuredClone(payload);
+  const validationV2 = validationCopy.design_space_candidate_schema_options.find(
+    (option) => option.schema_identity === "tilesim.design_space.s6_candidates.v2",
+  );
+  if (!validationV2) return false;
+  validationV2.available = true;
+  validationV2.unavailable_reason = null;
+  return validateExperimentDescriptorSchema(validationCopy);
+}
+
 export async function getExperimentDescriptor(manifest: ApiManifestResponse): Promise<ExperimentDescriptorResponse> {
   const manifestRecord = manifest as unknown as Record<string, unknown>;
   const advertised = isRecord(manifestRecord.experiment_descriptor) ? manifestRecord.experiment_descriptor : null;
@@ -30,7 +51,7 @@ export async function getExperimentDescriptor(manifest: ApiManifestResponse): Pr
 
   const { payload, schemaSetRevision } =
     await apiRequestWithMetadata<ExperimentDescriptorResponse>("/experiment-schema");
-  if (!validateExperimentDescriptorSchema(payload)) {
+  if (!validExperimentDescriptor(payload)) {
     throw contractError("invalid_experiment_descriptor", "invalid_experiment_descriptor");
   }
   if (

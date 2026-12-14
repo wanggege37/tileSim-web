@@ -1,11 +1,18 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import { FileUp, Languages, Menu } from "@lucide/vue";
 import { useDashboard } from "../store/dashboard";
 import { agentPageDirectory } from "../entities/navigation/model";
 import { useI18n } from "../i18n";
 import AppearanceToggle from "./AppearanceToggle.vue";
 import { pageIcons } from "./page-icons";
+import ModalDialog from "./ModalDialog.vue";
+import { httpTrial, personalLogout } from "../stores/auth";
+const AdminRunList = defineAsyncComponent(() => import("./AdminRunList.vue"));
+const adminOpen = ref(false);
+const profileOpen = ref(false);
+const account = globalThis.window?.tilesimAccount;
+const isPersonal = import.meta.env.MODE === "personal";
 
 const { state, currentTitle, importFiles, notify } = useDashboard();
 const { isEnglish, t, toggleLocale } = useI18n();
@@ -41,6 +48,40 @@ async function onImport(event) {
     </div>
     <div class="header-actions">
       <slot />
+      <template v-if="isPersonal && account">
+        <strong v-if="httpTrial" title="请勿提交敏感数据">HTTP 未加密</strong>
+        <button v-if="account.can_review_runs" class="button button--ghost" type="button" @click="adminOpen = true">
+          管理后台
+        </button>
+        <button class="button button--ghost" type="button" :title="account.username" @click="profileOpen = true">
+          {{ account.username.slice(0, 12) }}
+        </button>
+        <ModalDialog :open="profileOpen" title="个人账号" @close="profileOpen = false">
+          <div class="modal-form">
+            <strong>{{ account.username }}</strong>
+            <label>账号 ID<input readonly :value="account.user_id" @focus="$event.target.select()" /></label>
+            <p>个人工作区只显示自己的运行。运行管理员可查看全站运行摘要。</p>
+            <a href="/skill">连接或撤销 CLI</a>
+          </div>
+        </ModalDialog>
+        <ModalDialog
+          v-if="account.can_review_runs"
+          :open="adminOpen"
+          wide
+          title="管理后台 · 全部运行"
+          @close="adminOpen = false"
+        >
+          <AdminRunList v-if="adminOpen" :user-id="account.user_id" />
+        </ModalDialog>
+      </template>
+      <button
+        v-if="isPersonal"
+        class="button button--ghost"
+        type="button"
+        @click="personalLogout().catch(() => notify('退出失败，请重试。', 'danger'))"
+      >
+        退出
+      </button>
       <AppearanceToggle />
       <button
         class="button button--ghost language-toggle"

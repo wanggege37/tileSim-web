@@ -7,7 +7,11 @@
     "node": ">=20"
   },
   "type": "module",
+  "bin": {
+    "tilesim": "./tools/tilesim-cli/tilesim.mjs"
+  },
   "scripts": {
+    "build:personal": "vite build --mode personal --outDir runtime/personal-dist",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
@@ -17,6 +21,9 @@
     "typecheck": "vue-tsc --noEmit",
     "contracts:generate": "node scripts/generate-contract-types.mjs && node scripts/generate-bridge-client.mjs && node scripts/generate-agent-harness-client.mjs",
     "contracts:check": "node scripts/generate-contract-types.mjs --check && node scripts/generate-bridge-client.mjs --check && node scripts/generate-agent-harness-client.mjs --check && python bridge/check_schema_set_revision.py",
+    "cli:generate": "node scripts/generate-tilesim-cli.mjs",
+    "test:cli": "node --test tools/tilesim-cli/tilesim.test.mjs tools/tilesim-cli/toolkit.test.mjs",
+    "cli:check": "node scripts/generate-tilesim-cli.mjs --check",
     "docs:check": "node scripts/check-doc-links.mjs",
     "deps:check": "node scripts/check-frontend-dependencies.mjs",
     "perf:artifact-baseline": "node --expose-gc scripts/measure-artifact-baseline.mjs",
@@ -40,9 +47,9 @@
     "launcher:tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.11.1",
     "@lucide/vue": "^1.31.0",
     "@tanstack/vue-query": "5.87.1",
+    "@tauri-apps/api": "2.11.1",
     "echarts": "6.1.0",
     "lossless-json": "^4.3.1",
     "pinia": "3.0.3",
@@ -50,15 +57,16 @@
     "vue-router": "4.5.1"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.11.4",
     "@axe-core/playwright": "^4.13.0",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.62.1",
+    "@tauri-apps/cli": "2.11.4",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vue/test-utils": "^2.4.11",
     "ajv": "^8.20.0",
     "eslint": "^10.9.1",
     "eslint-plugin-vue": "^10.10.0",
+    "fflate": "0.8.2",
     "globals": "^17.11.0",
     "jsdom": "^30.0.1",
     "json-schema-to-typescript": "^15.0.4",

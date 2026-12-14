@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from contracts.validation import RequestValidationError
 from services.run_intake import RUN_INTAKE_ISSUE_FIELDS
 from services.operator_execution import consumption_error, source_semantics
 
@@ -164,6 +165,24 @@ def bind_topology_contract(topology: dict, run_id: str, *, default_source_mode: 
     return topology
 
 
+def validate_template_kv_admission(trace: dict, overrides: dict) -> None:
+    """Reject a controlled template whose initial KV is too full to admit any request."""
+    policy = {**trace["policy"], **overrides}
+    capacity = policy["kv_capacity_tokens"]
+    limit = math.floor(capacity * policy.get("kv_admission_watermark", 1))
+    available = limit - policy.get("initial_kv_tokens", 0)
+    minimum = min(request["kv_tokens"] for request in trace["requests"])
+    if available < minimum:
+        field = next(
+            key for key in ("kv_capacity_tokens", "kv_admission_watermark", "initial_kv_tokens")
+            if key in overrides
+        )
+        raise RequestValidationError(
+            f"Template needs at least {minimum} free KV tokens for admission; {max(0, available)} are available.",
+            f"/overrides/runtime/{field}",
+        )
+
+
 def materialize_inputs(run_dir: Path, scenario: dict, overrides: dict) -> dict:
     """Create a run-local, schema-preserving input pair from an allow-listed scenario."""
     trace = json.loads(scenario["trace"].read_text(encoding="utf-8"))
@@ -180,18 +199,20 @@ def materialize_inputs(run_dir: Path, scenario: dict, overrides: dict) -> dict:
             )
 
     fabric = overrides.get("fabric", {})
-    for binding in topology.get("topology", {}).get("module_bindings", []):
-        params = binding.setdefault("override_params", {})
-        if binding.get("module_kind") == "scale_up":
-            if "scale_up_bandwidth_gbps" in fabric:
-                params["bandwidth_gbps"] = fabric["scale_up_bandwidth_gbps"]
-            if "scale_up_latency_us" in fabric:
-                params["latency_us"] = fabric["scale_up_latency_us"]
-        if binding.get("module_kind") == "scale_out":
-            if "scale_out_bandwidth_gbps" in fabric:
-                params["bandwidth_gbps"] = fabric["scale_out_bandwidth_gbps"]
-            if "scale_out_latency_us" in fabric:
-                params["latency_us"] = fabric["scale_out_latency_us"]
+    graph = topology.get("topology", {})
+    fabric_params = {
+        kind: {
+            field: fabric[f"{kind}_{field}"]
+            for field in ("bandwidth_gbps", "latency_us")
+            if f"{kind}_{field}" in fabric
+        }
+        for kind in ("scale_up", "scale_out")
+    }
+    for binding in graph.get("module_bindings", []):
+        binding.setdefault("override_params", {}).update(fabric_params.get(binding.get("module_kind"), {}))
+    domains = {domain["domain_id"]: domain.get("domain_type") for domain in graph.get("domains", [])}
+    for link in graph.get("links", []):
+        link.update(fabric_params.get(domains.get(link.get("domain_id")), {}))
 
     trace_path = run_dir / "input-runtime-trace.json"
     topology_path = run_dir / "input-topology.json"
@@ -382,7 +403,7 @@ def execute_run(
     if fidelity_policy == "des" and not scenario.get("operator_execution_mode") and (scenario.get("trace_package") is None or scenario.get("runtime_evidence_applicable")):
         command.extend(
             [
-                "--run-bound-des-evidence-out",
+                "--optional-run-bound-des-evidence-out",
                 str(report_paths["run_bound_des_evidence"]),
             ]
         )
@@ -439,6 +460,10 @@ def execute_run(
             try:
                 stdout_bytes, stderr_bytes = process.communicate(timeout=300)
                 completed = subprocess.CompletedProcess(command, process.returncode, stdout_bytes, stderr_bytes)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                raise
             finally:
                 with _process_handles_lock:
                     _process_handles.pop(run_id, None)

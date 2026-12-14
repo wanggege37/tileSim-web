@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tilesim.local/contracts/personal-reset-request.schema.json",
+  "title": "PersonalResetRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["username", "password", "reset_proof"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "After NFKC normalization and trim, use letters, digits, underscores, dots or hyphens."
+    },
+    "reset_proof": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "minLength": 64,
+      "maxLength": 64,
+      "writeOnly": true,
+      "description": "Random proof from the original browser tab. The operator receives only the domain-separated SHA-256 request ID."
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "writeOnly": true
+    }
+  }
+}

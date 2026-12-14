@@ -1,6 +1,7 @@
 // Generated from bridge/contracts/openapi.json. Do not edit by hand.
 
 import type {
+  AdminRunPage,
   AgentFlowEventsResponse,
   AgentFlowResumeRequest,
   AgentFlowResumeResponse,
@@ -32,6 +33,10 @@ import type {
   CancelRunResponse,
   CapabilitiesResponse,
   CatalogResponse,
+  CliApprovalRequest,
+  CliApprovalResponse,
+  CliRevocationResponse,
+  CliSessionResponse,
   CreateRunRequest,
   CreateRunResponse,
   DeleteRunResponse,
@@ -40,6 +45,7 @@ import type {
   EvidenceAgentResponse,
   ExperimentDescriptorResponse,
   HealthResponse,
+  LogoutPersonalAccountResponse,
   OperatorExecutionDescriptor,
   OperatorExecutionValidation,
   OptimizationActionRequest,
@@ -52,6 +58,9 @@ import type {
   OptimizationSessionEventsResponse,
   OptimizationSessionListResponse,
   OptimizationSessionResponse,
+  PersonalAccountResponse,
+  PersonalAuthRequest,
+  PersonalResetRequest,
   RenameRunRequest,
   RenameRunResponse,
   ReportsResponse,
@@ -69,6 +78,22 @@ export interface BridgeApiTransport {
 }
 
 export const bridgePaths = {
+  downloadPersonalToolkit: () => "/downloads/tilesim-toolkit.zip",
+  approveCli: () => "/auth/cli/approve",
+  revokeAllCli: () => "/auth/cli/revoke",
+  cliSession: () => "/auth/cli/session",
+  logoutCli: () => "/auth/cli/session",
+  reviewAllRuns: (before?: string, owner?: string) => {
+    const query = new URLSearchParams();
+    if (before !== undefined) query.set("before", before);
+    if (owner !== undefined) query.set("owner", owner);
+    return `/admin/runs` + (query.size ? "?" + query.toString() : "");
+  },
+  registerPersonalAccount: () => "/auth/register",
+  loginPersonalAccount: () => "/auth/login",
+  resetPersonalPassword: () => "/auth/reset-password",
+  personalSession: () => "/auth/session",
+  logoutPersonalAccount: () => "/auth/logout",
   manifest: () => "/manifest",
   health: () => "/health",
   catalog: () => "/catalog",
@@ -149,6 +174,64 @@ export const bridgePaths = {
 
 export class GeneratedBridgeClient {
   constructor(private readonly transport: BridgeApiTransport) {}
+
+  approveCli(body: CliApprovalRequest): Promise<CliApprovalResponse> {
+    return this.transport.request<CliApprovalResponse>(bridgePaths.approveCli(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  revokeAllCli(): Promise<CliRevocationResponse> {
+    return this.transport.request<CliRevocationResponse>(bridgePaths.revokeAllCli(), { method: "POST" });
+  }
+
+  cliSession(): Promise<CliSessionResponse> {
+    return this.transport.request<CliSessionResponse>(bridgePaths.cliSession(), {});
+  }
+
+  logoutCli(): Promise<CliRevocationResponse> {
+    return this.transport.request<CliRevocationResponse>(bridgePaths.logoutCli(), { method: "DELETE" });
+  }
+
+  reviewAllRuns(before?: string, owner?: string): Promise<AdminRunPage> {
+    return this.transport.request<AdminRunPage>(bridgePaths.reviewAllRuns(before, owner), {});
+  }
+
+  registerPersonalAccount(body: PersonalAuthRequest): Promise<PersonalAccountResponse> {
+    return this.transport.request<PersonalAccountResponse>(bridgePaths.registerPersonalAccount(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  loginPersonalAccount(body: PersonalAuthRequest): Promise<PersonalAccountResponse> {
+    return this.transport.request<PersonalAccountResponse>(bridgePaths.loginPersonalAccount(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  resetPersonalPassword(body: PersonalResetRequest): Promise<PersonalAccountResponse> {
+    return this.transport.request<PersonalAccountResponse>(bridgePaths.resetPersonalPassword(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  personalSession(): Promise<PersonalAccountResponse> {
+    return this.transport.request<PersonalAccountResponse>(bridgePaths.personalSession(), {});
+  }
+
+  logoutPersonalAccount(): Promise<LogoutPersonalAccountResponse> {
+    return this.transport.request<LogoutPersonalAccountResponse>(bridgePaths.logoutPersonalAccount(), {
+      method: "POST",
+    });
+  }
 
   manifest(): Promise<ApiManifestResponse> {
     return this.transport.request<ApiManifestResponse>(bridgePaths.manifest(), {});

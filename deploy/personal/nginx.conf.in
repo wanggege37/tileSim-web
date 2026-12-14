@@ -1,0 +1,46 @@
+# Include inside http {} after replacing every @...@ placeholder.
+# One private listener behind the institute's ingress policy. No HTTP listener.
+map $uri $tilesim_account_key {
+    default "";
+    ~^/api/auth/(register|login|reset-password)$ $binary_remote_addr;
+}
+limit_req_zone $tilesim_account_key zone=tilesim_accounts:1m rate=10r/m;
+log_format tilesim_status '$time_iso8601 $status $request_time $upstream_http_x_request_id';
+server {
+    listen @LISTEN@ ssl;
+    server_name @HOST@;
+    ssl_certificate @CHAIN@;
+    ssl_certificate_key @KEY@;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log @LOG@ tilesim_status;
+    server_tokens off;
+    client_max_body_size 16m;
+    limit_req zone=tilesim_accounts burst=8 nodelay;
+    limit_req_status 429;
+    allow @CLIENT_CIDR@;
+    deny all;
+    if ($host != @HOST@) { return 421; }
+    add_header X-Frame-Options DENY always;
+    add_header X-Content-Type-Options nosniff always;
+    error_page 503 =503 /_tilesim_maintenance;
+    location = /_tilesim_maintenance {
+        internal;
+        default_type text/plain;
+        charset utf-8;
+        return 200 "TileSim 正在维护，请稍后再试。\n";
+    }
+    location / {
+        if (-f @MAINTENANCE@) { return 503; }
+        proxy_pass http://127.0.0.1:@BRIDGE_PORT@;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection "";
+        proxy_set_header Origin $http_origin;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-TileSim-Grant $http_x_tilesim_grant;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 90s;
+        proxy_next_upstream off;
+    }
+}

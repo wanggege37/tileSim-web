@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tilesim.local/contracts/personal-account.schema.json",
+  "title": "PersonalAccountResponse",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "username", "workspace_id", "can_review_runs"],
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "can_review_runs": {
+      "type": "boolean",
+      "description": "Display hint only. GET /admin/runs checks the current grant independently."
+    }
+  }
+}

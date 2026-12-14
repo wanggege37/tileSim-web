@@ -1,5 +1,7 @@
 # TileSim Web
 
+[内网个人版](http://10.26.65.251:5175/) 已开放 HTTP 试用。连接未加密，只使用独立临时密码和非敏感数据。每人只能查看自己的运行，管理后台仅提供跨用户摘要。登录后在 [Skill 页面](http://10.26.65.251:5175/skill) 下载工具包。支持本人终端或本地 Agent 发起 CLI 配对，网页逐次授权。详见[内网试用说明](docs/deployment/PERSONAL_HTTP_TRIAL.md)。下文的本机 HTTP 地址仅用于桌面开发。
+
 TileSim Web 是 TileSim 的电脑端实验、证据分析与 Agent 编排工作台。仓库包含完整 Vue 前端、Python Bridge、版本化契约、生成代码、测试、Windows/WSL 部署脚本和启动器源码。
 
 ## 从干净克隆开始

@@ -267,13 +267,12 @@ def example_inputs(root: Path, dense_override=None):
     request.update(model_id=dense["model_id"], phase="request", decode_tokens=1, kv_tokens=9, tp_degree=1, participants=["gpu0"], message_size_bytes=0)
     policy = {k: v for k, v in workload["runtime_config"].items() if k in {"kv_capacity_tokens", "initial_kv_tokens", "max_active_requests", "max_batch_size", "batch_scheduler", "kv_page_size_tokens", "kv_fragmentation_overhead", "kv_admission_watermark", "long_context_threshold_tokens", "decode_penalty_per_threshold"}}
     trace = {k: workload[k] for k in ("trace_name", "engine_type", "engine_semantic_version", "requested_features", "trace_provenance")}
-    # Keep the declared Dense structure on the runtime the Web authoring UI reads,
-    # so the flowchart and instance catalog match the same model the CLI will run.
-    trace.update(policy=policy, requests=[request], dense_execution=copy.deepcopy(dense))
+    trace.update(policy=policy, requests=[request])
     custom = {"runtime_trace": trace, "topology": json.loads((root / "docs/examples/dense_timing/topology.json").read_bytes())}
     efficiency = dict(schema_version="tilesim.kernel_efficiency.v1", compute_units=4, scalar_tflops=10, compute_efficiency=0.75, memory_efficiency=0.8, tile_m=2, tile_n=2, tile_k=2, attention_tile_q=2)
     hw = dict(target_profile_id=dense.get("device_profile_id", workload["dense_execution"]["device_profile_id"]), matrix_dtype="fp16", compute_units=4, threads_per_unit=1024, blocks_per_unit=4, shared_bytes_per_unit=65536, registers_per_unit=65536, threads_per_block=1024)
-    strategy = dict(implementation_id="declared-example-v1", source="declared", dtype="fp16", accumulator_dtype="fp32", memory_policy="reload_operands", mapping="output_tile_per_block", tile_m=2, tile_n=2, tile_k=2, threads=128, pipeline_stages=2, shared_bytes=8192, registers_per_thread=32)
+    tile_m, tile_n, tile_k = (8, 64, 32) if dense.get("hidden_size", 8) >= 128 else (2, 2, 2)
+    strategy = dict(implementation_id="declared-example-v1", source="declared", dtype="fp16", accumulator_dtype="fp32", memory_policy="reload_operands", mapping="output_tile_per_block", tile_m=tile_m, tile_n=tile_n, tile_k=tile_k, threads=128, pipeline_stages=2, shared_bytes=16384, registers_per_thread=32)
     kernel = dict(mode="kernel_strategy", dense_execution={**dense, "kernel_efficiency": efficiency}, kernel_execution=dict(schema_version="tilesim.kernel_execution.v1", hardware=hw, operations={"prefill/norm_qkv": dict(view="expanded", strategy=strategy)}))
     source_arguments = json.loads((root / "docs/examples/tilelang_model/arguments_tile2.json").read_bytes())
     # The source example targets the attention-output GEMM. Its M/N/K must
@@ -281,16 +280,18 @@ def example_inputs(root: Path, dense_override=None):
     # rejects it as a shape/work mismatch. Keep the tiny CPU fixture for the
     # 2-layer model and scale only the structural dimensions for larger
     # published model profiles.
+    hidden = int(dense.get("hidden_size", source_arguments["N"]))
+    attention_width = dense["attention_heads"] * dense["head_dim"] if "head_dim" in dense else hidden
     source_arguments.update(
         M=8,
-        N=int(dense.get("hidden_size", source_arguments["N"])),
-        K=int(dense.get("hidden_size", source_arguments["K"])),
-        block_M=8 if int(dense.get("hidden_size", 8)) >= 128 else 2,
+        N=hidden,
+        K=attention_width,
+        block_M=8 if hidden >= 128 else 2,
         # The trusted parser's non-persistent mapping requires eight N
         # groups. Choose divisors that keep that mapping and stay within the
         # source event budget for large model shapes.
-        block_N=(int(dense.get("hidden_size", 8)) // 8) if int(dense.get("hidden_size", 8)) >= 128 else 1,
-        block_K=(int(dense.get("hidden_size", 8)) // 4) if int(dense.get("hidden_size", 8)) >= 64 else 2,
+        block_N=hidden // 8 if hidden >= 128 else 1,
+        block_K=attention_width // 4 if attention_width >= 64 else 2,
     )
     source = dict(source_text=(root / "tests/fixtures/tilelang/example_gemm_persistent.py").read_text(encoding="utf-8"), arguments=source_arguments, payload_mode="structure_only")
     tilelang = dict(mode="tilelang_source", dense_execution=copy.deepcopy(dense), tilelang_model_dtype="float16", tilelang_kernels=[dict(selection_id="prefill_attention_output", phase="prefill", operation="attention_output", instances=["layer_0::attention_output"], source=source, output_policy="operator_barrier", output_buffer_slots=0, output_admission_policy="direct_v1")])
