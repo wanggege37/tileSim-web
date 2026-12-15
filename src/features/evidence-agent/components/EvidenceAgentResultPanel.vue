@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel, subsystemLabel } from "../../../lib/subsystem-labels";
 import { CircleSlash2 } from "@lucide/vue";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -207,7 +208,7 @@ onMounted(async () => {
             :data-claim-kind="entry.claim.claim_kind"
             :data-original-index="entry.originalIndex"
           >
-            <p class="evidence-agent-claim-text">{{ entry.claim.text }}</p>
+            <p class="evidence-agent-claim-text">{{ reportLabel(entry.claim.text) }}</p>
             <details v-if="entry.claim.citations.length" class="evidence-agent-claim-evidence">
               <summary>{{ evidenceLabel(entry.claim.citations.length) }}</summary>
               <ol class="evidence-agent-citations">
@@ -238,7 +239,7 @@ onMounted(async () => {
                       <div>
                         <dt>schema_identity</dt>
                         <dd>
-                          <code>{{ citation.schema_identity }}</code>
+                          <code>{{ reportLabel(citation.schema_identity) }}</code>
                         </dd>
                       </div>
                       <div>
@@ -327,7 +328,7 @@ onMounted(async () => {
                 <div>
                   <dt>causal_subsystems</dt>
                   <dd>
-                    <code>{{ entry.claim.scope.causal_subsystems.join(" · ") }}</code>
+                    <code>{{ entry.claim.scope.causal_subsystems.map(subsystemLabel).join(" · ") }}</code>
                   </dd>
                 </div>
               </dl>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { SlidersHorizontal } from "@lucide/vue";
+import { ChevronDown, SlidersHorizontal } from "@lucide/vue";
 import { useI18n } from "../../i18n";
 import InlineHelp from "../../components/InlineHelp.vue";
 import SelectMenu from "../../components/SelectMenu.vue";
@@ -203,6 +203,7 @@ function fieldPathFor(key: string): string {
     <summary class="structured-block__header">
       <SlidersHorizontal :size="16" />
       <strong>{{ t("进阶运行策略") }}</strong>
+      <ChevronDown class="policy-chevron" :size="18" aria-hidden="true" />
     </summary>
 
     <p v-if="!parsed.ok" class="structured-note structured-note--warning" role="alert">{{ parsed.error }}</p>

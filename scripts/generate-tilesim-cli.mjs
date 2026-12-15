@@ -25,7 +25,7 @@ for (const [path, item] of Object.entries(openapi.paths)) {
       bodyRequired: op.requestBody?.required ?? false});
   }
 }
-const adapters = new Set(["auth.login", "experiment.validate", "experiment.design_space", "run.wait", "artifact.get", "replay.read"]);
+const adapters = new Set(["auth.login", "experiment.validate", "experiment.design_space", "run.wait", "run.summary", "run.compare", "artifact.get", "replay.read"]);
 const commands = {};
 for (const [id, cap] of Object.entries(catalog.capabilities)) {
   for (const op of [...(cap.operation_ids ?? []), ...(cap.probe_operation_ids ?? []), ...(cap.contract_only_operation_ids ?? [])]) {

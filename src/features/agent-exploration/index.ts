@@ -8,3 +8,4 @@ export { default as AgentExplorationAuthorizationCard } from "./components/Agent
 export { default as AgentExplorationPlanningCard } from "./components/AgentExplorationPlanningCard.vue";
 export { default as AgentExplorationPanel } from "./components/AgentExplorationPanel.vue";
 export { default as AgentExplorationProgress } from "./components/AgentExplorationProgress.vue";
+export { default as ActiveExploration } from "./components/ActiveExploration.vue";

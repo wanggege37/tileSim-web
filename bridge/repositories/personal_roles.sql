@@ -4,9 +4,9 @@
 DO $check$
 BEGIN
     IF current_schema() IS NULL OR current_schema() = 'public'
-       OR NOT EXISTS (SELECT 1 FROM tilesim_installation WHERE revision = 5)
+       OR NOT EXISTS (SELECT 1 FROM tilesim_installation WHERE revision = 6)
        OR 'tilesim_installation'::regclass <> format('%I.tilesim_installation', current_schema())::regclass THEN
-        RAISE EXCEPTION 'Expected a dedicated personal schema at revision 5';
+        RAISE EXCEPTION 'Expected a dedicated personal schema at revision 6';
     END IF;
 END
 $check$;
@@ -29,7 +29,7 @@ GRANT SELECT, INSERT (username, username_key, password_hash), UPDATE (password_h
 GRANT SELECT, INSERT (personal_owner) ON tilesim_workspaces TO tilesim_http;
 GRANT SELECT ON tilesim_run_admins TO tilesim_http;
 GRANT SELECT, DELETE ON tilesim_password_resets TO tilesim_http;
-GRANT SELECT, INSERT (digest, user_id), UPDATE (last_seen), DELETE ON tilesim_sessions TO tilesim_http;
+GRANT SELECT, INSERT (digest, user_id, remembered), UPDATE (last_seen), DELETE ON tilesim_sessions TO tilesim_http;
 GRANT SELECT, INSERT (session_digest, origin, challenge, scope), DELETE ON tilesim_cli_grants TO tilesim_http;
 GRANT SELECT, INSERT (run_id, workspace_id, owner_id, request_key, metadata), UPDATE (metadata, deleted_at)
     ON tilesim_runs TO tilesim_http;

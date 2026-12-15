@@ -12,6 +12,7 @@ export type { TopologyDevice, TopologyDomain, TopologyDocument, TopologyLink } f
 export { default as ExperimentSubmitCard } from "./ExperimentSubmitCard.vue";
 export { default as TracePackageInputPanel } from "./TracePackageInputPanel.vue";
 export { default as DeviceInventoryForm } from "./DeviceInventoryForm.vue";
+export { topologyIllustration, topologyIllustrationBounds } from "./topology-illustration";
 export { topologyNodeLabel, topologyNodeType, topologyNodeTypesFromCapabilities } from "./topology-node-types";
 export type { TopologyNodeType, TopologyNodeCapability } from "./topology-node-types";
 export { decideTopologyConnection, topologySuperNodes } from "./topology-supernodes";
@@ -69,45 +70,9 @@ export { enterStructuredInput } from "./structured-seed";
 export type { StructuredSeedResult } from "./structured-seed";
 export { fetchTracePackageCatalog, inspectTracePackage, tracePackageBackendIdentity } from "./trace-package-queries";
 export type { TracePackageQueryContext } from "./trace-package-queries";
-export { buildExperimentAgentContextPublication } from "./agent-context-adapter";
-export type { ExperimentAgentContextPublication, ExperimentAgentContextPublisher } from "./agent-context-adapter";
-export {
-  buildParameterCatalog,
-  describeAgentParameterCatalog,
-  describeCatalogEntry,
-  serializeParameterValue,
-} from "./parameter-catalog";
-export type {
-  ParameterCatalogEntry,
-  ParameterCatalogSource,
-  ParameterKind,
-  ParameterTarget,
-} from "./parameter-catalog";
-export {
-  buildDeterministicRequestCountRecommendation,
-  explicitRequestCount,
-  modelScenarioRecommendation,
-  parameterKeyOf,
-  resolveCatalogPath,
-} from "./scenario-recommendation";
-export type { ModelPlanInput, ScenarioRecommendation } from "./scenario-recommendation";
-export { looksInterrogative } from "./instruction-questions";
 export { alignRuntimeForDenseExecution } from "./runtime-engine";
-export {
-  applyParameterEdits,
-  planParameterEdits,
-  previewParameterEdits,
-  validateAgentStructuredInputs,
-} from "./parameter-edit";
 export { readExperimentInputDraft, saveExperimentInputDraft } from "./input-draft-session";
 export { templateHydrationRequestIsCurrent, shouldLoadDefaultTemplate } from "./template-hydration";
-export type {
-  AppliedParameterEdit,
-  ParameterApplyOutcome,
-  ParameterEditItem,
-  ParameterEditPlan,
-  ParameterEditProblem,
-} from "./parameter-edit";
 export {
   ExperimentRequestError,
   buildExperimentRequest,

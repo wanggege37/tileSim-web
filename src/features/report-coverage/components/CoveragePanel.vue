@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { ChevronDown, Layers3 } from "@lucide/vue";
 import { computed } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
@@ -64,8 +65,8 @@ function groupImpact(group: CoverageGroup) {
             <dt>{{ coverageFieldLabel(item.label) }}</dt>
             <dd>
               <template v-if="item.text !== null">
-                <code v-if="!item.fact" class="coverage-field__value">{{ item.text }}</code>
-                <output v-else class="coverage-field__fact">{{ item.text }}</output>
+                <code v-if="!item.fact" class="coverage-field__value">{{ reportLabel(item.text) }}</code>
+                <output v-else class="coverage-field__fact">{{ reportLabel(item.text) }}</output>
               </template>
               <AvailabilityBadge v-else :availability="item.availability" compact />
             </dd>
@@ -83,7 +84,7 @@ function groupImpact(group: CoverageGroup) {
                 <code>{{ item.label }}</code>
               </dt>
               <dd>
-                <code v-if="item.text !== null">{{ item.text }}</code>
+                <code v-if="item.text !== null">{{ reportLabel(item.text) }}</code>
                 <AvailabilityBadge v-else :availability="item.availability" compact />
                 <ArtifactEvidenceLink v-for="path in item.sourcePaths" :key="path" :source-path="path" />
               </dd>

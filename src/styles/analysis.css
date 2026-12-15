@@ -650,9 +650,6 @@
   border-radius: 0;
   background: var(--line);
 }
-.attribution-ranking-table .rank-bar span {
-  animation: none;
-}
 .attribution-ranking-table code {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -814,7 +811,6 @@
   height: 100%;
   background: var(--accent);
   transform-origin: left;
-  animation: bar-fill 540ms 90ms var(--ease-emphasized) backwards;
 }
 .scope-callout,
 .service-warning,

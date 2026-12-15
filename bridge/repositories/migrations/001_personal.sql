@@ -37,7 +37,8 @@ CREATE TABLE tilesim_sessions (
     digest bytea PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES tilesim_users,
     issued_at timestamptz NOT NULL DEFAULT now(),
-    last_seen timestamptz NOT NULL DEFAULT now()
+    last_seen timestamptz NOT NULL DEFAULT now(),
+    remembered boolean NOT NULL DEFAULT false
 );
 
 -- Ephemeral. Never copied to an offline backup. The secret stays in the client process.

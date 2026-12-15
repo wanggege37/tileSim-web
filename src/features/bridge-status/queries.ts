@@ -78,7 +78,7 @@ export async function fetchBridgeBootstrap({
               status: "contract_error" as const,
               error: "experiment_descriptor_unavailable",
             }),
-        manifestRecord.evidence_agent
+        import.meta.env.MODE !== "personal" && manifestRecord.evidence_agent
           ? queryClient
               .fetchQuery({
                 queryKey: ["bridge", "evidence-agent-capabilities", identity, manifest.schema_set_revision],
@@ -96,7 +96,7 @@ export async function fetchBridgeBootstrap({
               status: "contract_error" as const,
               error: "evidence_agent_unavailable",
             }),
-        manifestRecord.agent_orchestration_capability
+        import.meta.env.MODE !== "personal" && manifestRecord.agent_orchestration_capability
           ? getAgentOrchestrationCapabilitySnapshot(manifest)
               .then((capability) => ({ capability, error: "" }))
               .catch((error) => ({

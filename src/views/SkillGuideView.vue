@@ -2,7 +2,7 @@
 import { ChevronRight, Download } from "@lucide/vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { httpTrial } from "../stores/auth";
+import { cliPairingFlag, httpTrial } from "../stores/auth";
 import { bridgePaths } from "../contracts/generated/bridge-client";
 import CliApproval from "../components/CliApproval.vue";
 import ModalDialog from "../components/ModalDialog.vue";
@@ -10,6 +10,8 @@ import { useI18n } from "../i18n";
 
 const { t } = useI18n();
 const personalMode = import.meta.env.MODE === "personal";
+const desktopOrigin =
+  !personalMode && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? location.origin : "";
 const toolkitUrl = personalMode
   ? "/api" + bridgePaths.downloadPersonalToolkit()
   : `${import.meta.env.BASE_URL}downloads/tilesim-toolkit.zip`;
@@ -21,9 +23,18 @@ const quickStart = [
 ];
 
 function sitePrompt(prompt: string) {
-  return personalMode
-    ? t("请用 tilesim-cli 连接 {origin}，发起 Agent 配对。", { origin: location.origin }) + " " + prompt
-    : prompt;
+  const origin = location.origin;
+  if (personalMode) {
+    return [
+      t("请用 tilesim-cli 连接 {origin}，发起 Agent 配对。", { origin }),
+      cliPairingFlag && t("配对时加上 {flag}。", { flag: cliPairingFlag }),
+      prompt,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  if (desktopOrigin) return t("请用 tilesim-cli 连接本机版 {origin}。", { origin }) + " " + prompt;
+  return prompt;
 }
 
 const promptMode = ref("run");
@@ -84,12 +95,12 @@ const generatedPrompt = computed(() => {
   let instruction =
     promptMode.value === "compare"
       ? t(
-          "用 TileSim 的 s1_des_example 跑 DES 对照实验。基线最大批大小为 {baseline}，对照组为 {batch}，其余设置相同。",
+          "用 TileSim 的内置推理示例 跑 DES 对照实验。基线最大批大小为 {baseline}，对照组为 {batch}，其余设置相同。",
           values,
         )
       : promptMode.value === "explore"
-        ? t("准备一项 TileSim 的 s1_des_example DES 探索。基线最大批大小为 {baseline}，候选值为 {candidates}。", values)
-        : t("用 TileSim 的 s1_des_example 跑 DES。最大批大小设为 {batch}。", values);
+        ? t("准备一项 TileSim 的内置推理示例 DES 探索。基线最大批大小为 {baseline}，候选值为 {candidates}。", values)
+        : t("用 TileSim 的内置推理示例 跑 DES。最大批大小设为 {batch}。", values);
   if (promptMode.value === "run") {
     if (kvCapacity.value !== "") instruction += " " + t("KV 容量设为 {tokens} tokens。", { tokens: kvCapacity.value });
     if (scheduler.value) instruction += " " + t("调度策略设为 {scheduler}。", { scheduler: scheduler.value });
@@ -167,7 +178,7 @@ const tasks: GuideStep[] = [
     title: "按我的参数跑一次",
     summary: "告诉它跑哪个场景、改哪些数，跑完把结果发回来。",
     prompt:
-      "用 s1_des_example 跑一次 DES 仿真。最大批大小设为 4，调度用 FIFO，KV 缓存容量设为 8192 tokens。告诉我完成了多少请求、端到端延迟是多少，并保存回放。",
+      "用内置推理示例 跑一次 DES 仿真。最大批大小设为 4，调度用 FIFO，KV 缓存容量设为 8192 tokens。告诉我完成了多少请求、端到端延迟是多少，并保存回放。",
     input: "告诉 Agent 要跑哪个场景、改哪些参数，以及需要哪些结果或文件。",
     result: "查看实际提交的参数、运行 ID、完成请求数和延迟。需要查看过程时，可以让 Agent 保存经过校验的回放。",
     details: [
@@ -186,7 +197,7 @@ const tasks: GuideStep[] = [
     title: "跑两组，看看差多少",
     summary: "比如只改批大小，看看延迟快了多少。",
     prompt:
-      "用 s1_des_example 的默认负载和 DES 分别跑最大批大小 1 和 4，只跑这两次。以 1 为基线，用表格给出运行 ID、完成请求数和端到端延迟变化。",
+      "用内置推理示例 的默认负载和 DES 分别跑最大批大小 1 和 4，只跑这两次。以 1 为基线，用表格给出运行 ID、完成请求数和端到端延迟变化。",
     input: "指定基线、要改的参数和值。除指定参数外，两组保持相同的负载、拓扑和仿真精度。",
     result: "看两组的完成请求数和同单位的延迟，再看相对基线的差值和百分比。两次都完成同一份负载，延迟才有可比性。",
     details: [
@@ -201,7 +212,7 @@ const tasks: GuideStep[] = [
     title: "让 Agent 自己试几组",
     summary: "你定目标、可改的参数和最多跑几次。它每跑完一轮，再决定下一轮试什么。",
     prompt:
-      "用 s1_des_example 跑 DES。从最大批大小 2 开始，在 1、2、4、8 中最多提交 3 次，包含基线。每轮看完结果再选下一组。只在完成全部 3 个请求的配置中找延迟最低的一组。",
+      "用内置推理示例 跑 DES。从最大批大小 2 开始，在 1、2、4、8 中最多提交 3 次，包含基线。每轮看完结果再选下一组。只在完成全部 3 个请求的配置中找延迟最低的一组。",
     input: "给出目标、必须满足的条件、允许调整的参数和值，以及最多能提交几次实验。",
     result: "看每轮试了什么、为什么选下一组，以及已测配置中哪一组最好。达到次数上限就停止，并说明还有哪些值没试过。",
     details: [
@@ -224,7 +235,7 @@ const tasks: GuideStep[] = [
     title: "换一组请求或设备连法",
     summary: "想换请求数、Token 数、卡数或链路，先让 Agent 把配置列出来。",
     prompt:
-      "基于 s1_des_example 草拟一个自定义 DES 实验。使用 4 张模拟卡、TP=4，保留模板拓扑，增加到 4 个请求，每个请求预填充 512 tokens、生成 32 tokens。先检查参与设备、链路和 KV 容量，列出最终参数，只校验，先别运行。",
+      "基于内置推理示例 草拟一个自定义 DES 实验。使用 4 张模拟卡、TP=4，保留模板拓扑，增加到 4 个请求，每个请求预填充 512 tokens、生成 32 tokens。先检查参与设备、链路和 KV 容量，列出最终参数，只校验，先别运行。",
     details: [
       [
         "先说清工作负载和设备",
@@ -364,18 +375,12 @@ async function copyGeneratedPrompt() {
     <section class="skill-guide__intro">
       <div>
         <h2 id="skill-guide-title">{{ t("一句话，让 Agent 帮你跑 TileSim") }}</h2>
-        <p>
-          {{
-            t(
-              "把 TileSim Skill 加到你常用的 Codex、Claude Code，或者其他长得像 Agent 的东西里。然后说一句话，就能让它帮你跑仿真、对比配置，或者在你划的范围里试参数。",
-            )
-          }}
-        </p>
+        <p>{{ t("安装 TileSim Skill 后，常用的 Agent 就能读取运行摘要、对比实验，或在指定次数内探索参数。") }}</p>
         <p class="skill-guide__compatibility">
           {{
             personalMode
               ? t("打开 Agent 发来的配对链接，核对账号后授权。默认只读，提交实验时需勾选管理权限。")
-              : t("只要它能读这个文件、跑命令，还能连上 TileSim，就可以用。")
+              : t("在运行 TileSim 的电脑上安装，Agent 通过 CLI 直接访问本机工作区。")
           }}
           <span v-if="personalMode && httpTrial">{{ t("内网 HTTP 未加密，请勿提交敏感数据。") }}</span>
         </p>
@@ -417,7 +422,7 @@ async function copyGeneratedPrompt() {
         <template v-if="activeStep.id === 'promptBuilder'">
           <section class="skill-guide__builder" aria-labelledby="skill-prompt-title">
             <h3 id="skill-prompt-title">{{ t("调整仿真设置") }}</h3>
-            <p>{{ t("用内置 S1 DES 示例试跑。把下面的话复制给 Agent，由它检查站点并执行。") }}</p>
+            <p>{{ t("用内置推理示例试跑一次 DES 仿真。把下面的话复制给 Agent，由它检查站点并执行。") }}</p>
             <div class="skill-guide__fields">
               <label>
                 {{ t("想做什么？") }}
@@ -504,7 +509,7 @@ async function copyGeneratedPrompt() {
               <p>
                 {{
                   t(
-                    "Windows 双击 install.cmd。macOS、Linux 或 WSL 在解压目录运行下面这条命令。默认给当前用户的 Codex 和 Claude Code 都装好，想只装一个，给命令加 --agent codex 或 --agent claude。",
+                    "Windows 双击 install.cmd，其他系统在解压目录运行下方命令。安装器会更新当前用户的同名 Skill。可在「开始使用.txt」中查看单独安装选项。",
                   )
                 }}
               </p>
@@ -512,21 +517,17 @@ async function copyGeneratedPrompt() {
             </li>
             <li>
               <strong>{{ t("开个新对话试一下") }}</strong>
-              <p v-if="personalMode">{{ sitePrompt(t("帮我看看 TileSim 现在能跑哪些仿真。只查询，先别提交。")) }}</p>
-              <p v-else>
-                {{
-                  t(
-                    "先发一句「帮我看看 TileSim 现在能跑什么，只查询」。想直接用 CLI，也可以在解压目录运行下面这条命令看帮助。",
-                  )
-                }}
-              </p>
-              <code v-if="!personalMode" class="skill-guide__command"
-                >node tilesim-cli/tools/tilesim-cli/tilesim.mjs --help</code
-              >
+              <p>{{ sitePrompt(t("帮我看看 TileSim 现在能跑哪些仿真。只查询，先别提交。")) }}</p>
+              <template v-if="desktopOrigin">
+                <p>{{ t("也可以在解压目录直接检查本机连接。") }}</p>
+                <code class="skill-guide__command"
+                  >node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url {{ desktopOrigin }} site doctor</code
+                >
+              </template>
             </li>
           </ol>
           <details>
-            <summary>{{ t("我用的是其他 Agent") }}</summary>
+            <summary>{{ t("指定 Skill 安装目录") }}</summary>
             <p>{{ t("知道它的 Skill 目录时，用下面这条命令安装，把引号里的内容换成实际路径。") }}</p>
             <code class="skill-guide__command">node install.mjs --skills-dir "&lt;Skill directory&gt;"</code>
             <p>
@@ -545,14 +546,15 @@ async function copyGeneratedPrompt() {
             {{
               personalMode
                 ? t("把下方示例发给 Agent，在两分钟内打开本次任务的配对链接。确认账号，点击只读授权即可查询。")
-                : t("装好后开一个新对话，发下面这句话，并说明独立桌面版的本机端口。")
+                : t("装好后开一个新对话，把下方示例发给本机 Agent。")
             }}
           </p>
           <details>
             <summary>{{ t("连不上怎么办？") }}</summary>
-            <p>
+            <p v-if="personalMode">
               {{ t("请确认 Agent 能访问当前站点，并使用本站下载的工具包。若配对链接过期，请让 Agent 重新发起配对。") }}
             </p>
+            <p v-else>{{ t("在运行 TileSim 的电脑上检查终端中的站点地址，并使用本站下载的工具包。") }}</p>
           </details>
         </template>
 
@@ -585,7 +587,7 @@ async function copyGeneratedPrompt() {
           <p>
             {{
               t(
-                "下面是标准 S1 合成负载的一次实测。两组均完成 3 个请求，批大小 4 相对基线的延迟减少 54.7 µs（约 0.26%）。",
+                "下面是标准推理合成负载的一次实测。两组均完成 3 个请求，批大小 4 相对基线的延迟减少 54.7 µs（约 0.26%）。",
               )
             }}
           </p>

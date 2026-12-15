@@ -1,8 +1,65 @@
 .history-toolbar {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) auto;
-  gap: 13px;
+  display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 18px;
+}
+.history-status-filter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.history-status-filter button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 7px 10px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  border-radius: 9px;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+.history-status-filter button span {
+  font: 550 12px/1.6 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  min-width: 21px;
+  padding-inline: 4px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+.history-status-filter button:hover {
+  background: var(--surface-subtle);
+}
+.history-status-filter button[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.history-status-filter button[aria-pressed="true"] span {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.history-toolbar .search-field {
+  flex: 1 1 260px;
+  background: var(--panel-strong);
+}
+.history-status-filter + .search-field {
+  margin-inline-start: auto;
+  max-width: 430px;
+}
+.history-toolbar .button {
+  border-color: var(--line);
+  color: var(--ink-soft);
+  background: var(--panel);
+}
+.history-toolbar .button:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
 }
 .search-field {
   display: flex;
@@ -59,6 +116,15 @@
   letter-spacing: normal;
   white-space: normal;
 }
+.history-table th:first-child,
+.history-table td:first-child {
+  padding-inline-start: 22px;
+}
+.history-table th:last-child,
+.history-table td:last-child {
+  padding-inline-end: 22px;
+  text-align: end;
+}
 .history-table th:first-child {
   width: auto;
 }
@@ -71,11 +137,11 @@
   text-align: right;
 }
 .history-table th:last-child {
-  width: 150px;
+  width: 218px;
   text-align: right;
 }
 .history-table td {
-  padding: 11px 14px;
+  padding: 16px 14px;
 }
 .history-table th span {
   display: block;
@@ -105,8 +171,22 @@
   cursor: pointer;
 }
 .run-main strong {
-  font-size: var(--text-base);
+  font-size: 15px;
   overflow-wrap: anywhere;
+}
+.run-main:hover:not(:disabled) strong {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.history-view .run-actions .button {
+  border-color: transparent;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.history-view .run-actions .button[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
 }
 .run-main small {
   color: var(--muted);

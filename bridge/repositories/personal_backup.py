@@ -6,11 +6,12 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from repositories.personal import MARKER, REVISION
+from repositories.personal import MARKER
 
 # Fixed order follows FK dependencies. Sessions, password reset approvals, CLI grants and administrative grants are never exported.
 TABLES = ("tilesim_users", "tilesim_workspaces", "tilesim_runs", "tilesim_artifacts", "tilesim_audit")
-FORMAT = f"tilesim.personal.offline.v{REVISION}"
+# The v6 change affects only ephemeral sessions. Existing v5 backups have the same table layout.
+FORMAT = "tilesim.personal.offline.v5"
 
 
 def separate_paths(*paths):

@@ -12,7 +12,16 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-REVISION = 5
+REVISION = 6
+REMEMBER_SECONDS = 7 * 24 * 60 * 60
+SHORT_SESSION_SECONDS = 8 * 60 * 60
+# One rule for browser reads, live streams, admin checks, CLI delegation and cleanup.
+SESSION_VALID = f"""(
+    CASE WHEN s.remembered THEN s.issued_at > now() - interval '{REMEMBER_SECONDS} seconds'
+         ELSE s.issued_at > now() - interval '{SHORT_SESSION_SECONDS} seconds'
+              AND s.last_seen > now() - interval '30 minutes'
+    END
+)"""
 audit_request = ContextVar("audit_request", default=None)
 MARKER = ".tilesim-installation"
 
@@ -49,7 +58,8 @@ class PersonalStore:
             with os.fdopen(fd, "w", encoding="ascii") as handle:
                 handle.write(str(installation))
 
-    def verify(self, root: Path, static: Path):
+    @staticmethod
+    def installation_id(root: Path, static: Path):
         marker = root / MARKER
         if (not root.is_absolute() or root.resolve() != root or marker.is_symlink()
                 or not static.is_absolute() or not marker.is_file()
@@ -57,10 +67,33 @@ class PersonalStore:
                 or root.resolve().is_relative_to(static.resolve())
                 or static.resolve().is_relative_to(root.resolve())):
             raise ValueError("Separate initialized state and static directories are required")
+        return uuid.UUID(marker.read_text(encoding="ascii"))
+
+    def verify(self, root: Path, static: Path):
+        installation = self.installation_id(root, static)
         with self.connect() as db:
             row = db.execute("SELECT installation, revision FROM tilesim_installation").fetchone()
-            if row != (uuid.UUID(marker.read_text(encoding="ascii")), REVISION):
+            if row != (installation, REVISION):
                 raise ValueError("State and database installation or revision mismatch")
+
+    def upgrade_sessions(self, root: Path, static: Path):
+        """Run as the installation owner while the personal service is offline."""
+        installation = self.installation_id(root, static)
+        with self.exclusive_instance(), self.connect() as db:
+            row = db.execute("SELECT installation, revision FROM tilesim_installation FOR UPDATE").fetchone()
+            if row == (installation, REVISION):
+                return False
+            if row != (installation, 5):
+                raise ValueError("Expected the matching personal installation at revision 5")
+            db.execute("ALTER TABLE tilesim_sessions ADD COLUMN remembered boolean NOT NULL DEFAULT false")
+            role = db.execute("""
+                SELECT 1 FROM pg_roles WHERE rolname='tilesim_http'
+                  AND has_column_privilege(oid, 'tilesim_sessions', 'digest', 'INSERT')
+            """).fetchone()
+            if role:
+                db.execute("GRANT INSERT (remembered) ON tilesim_sessions TO tilesim_http")
+            db.execute("UPDATE tilesim_installation SET revision=%s", (REVISION,))
+            return True
 
     @contextmanager
     def exclusive_instance(self):
@@ -91,19 +124,20 @@ class PersonalStore:
                    (actor, action, target, audit_request.get()))
 
     @staticmethod
-    def issue(db, user, token, previous):
-        db.execute("DELETE FROM tilesim_sessions WHERE digest=%s OR issued_at <= now()-interval '8 hours'"
-                   " OR last_seen <= now()-interval '30 minutes'", (fingerprint(previous),))
-        db.execute("INSERT INTO tilesim_sessions(digest,user_id) VALUES (%s,%s)", (fingerprint(token), user))
+    def issue(db, user, token, previous, remembered):
+        db.execute(f"DELETE FROM tilesim_sessions s WHERE s.digest=%s OR NOT {SESSION_VALID}",
+                   (fingerprint(previous),))
+        db.execute("INSERT INTO tilesim_sessions(digest,user_id,remembered) VALUES (%s,%s,%s)",
+                   (fingerprint(token), user, remembered))
 
-    def register(self, name, password_hash, token, previous):
+    def register(self, name, password_hash, token, previous, *, remembered=False):
         with self.connect() as db:
             user = db.execute(
                 "INSERT INTO tilesim_users(username, username_key, password_hash) VALUES (%s,%s,%s) RETURNING user_id",
                 (name, name.casefold(), password_hash),
             ).fetchone()[0]
             db.execute("INSERT INTO tilesim_workspaces(personal_owner) VALUES (%s)", (user,))
-            self.issue(db, user, token, previous)
+            self.issue(db, user, token, previous, remembered)
             self.audit(db, user, "register")
 
     def lookup_account(self, name):
@@ -127,12 +161,12 @@ class PersonalStore:
             return db.execute("SELECT user_id,password_hash FROM tilesim_users WHERE username_key=%s AND enabled AND password_hash IS NOT NULL",
                               (name.casefold(),)).fetchone()
 
-    def login(self, user, password_hash, token, previous):
+    def login(self, user, password_hash, token, previous, *, remembered=False):
         with self.connect() as db:
             if not db.execute("SELECT 1 FROM tilesim_users WHERE user_id=%s AND enabled AND password_hash=%s FOR UPDATE",
                               (user, password_hash)).fetchone():
                 return False
-            self.issue(db, user, token, previous)
+            self.issue(db, user, token, previous, remembered)
             self.audit(db, user, "login")
             return True
 
@@ -140,11 +174,11 @@ class PersonalStore:
         if not token:
             return None
         with self.connect() as db:
-            row = db.execute("""
+            row = db.execute(f"""
                 UPDATE tilesim_sessions s SET last_seen=now()
                   FROM tilesim_users u JOIN tilesim_workspaces w ON w.personal_owner=u.user_id
                  WHERE s.digest=%s AND s.user_id=u.user_id AND u.enabled
-                   AND s.issued_at > now()-interval '8 hours' AND s.last_seen > now()-interval '30 minutes'
+                   AND {SESSION_VALID}
              RETURNING u.user_id,u.username,w.workspace_id,
                        EXISTS(SELECT 1 FROM tilesim_run_admins a WHERE a.user_id=u.user_id)
             """, (fingerprint(token),)).fetchone()
@@ -162,11 +196,11 @@ class PersonalStore:
     def approve_cli(self, user, session, origin, challenge, scope):
         with self.connect() as db:
             db.execute("DELETE FROM tilesim_cli_grants WHERE expires_at <= now()")
-            row = db.execute("""
+            row = db.execute(f"""
                 INSERT INTO tilesim_cli_grants(session_digest,origin,challenge,scope)
                 SELECT s.digest,%s,%s,%s FROM tilesim_sessions s JOIN tilesim_users u USING(user_id)
                  WHERE s.digest=%s AND u.user_id=%s AND u.enabled
-                   AND s.issued_at > now()-interval '8 hours' AND s.last_seen > now()-interval '30 minutes'
+                   AND {SESSION_VALID}
                 ON CONFLICT (challenge) DO NOTHING RETURNING grant_id,expires_at
             """, (origin, challenge, scope, fingerprint(session), user)).fetchone()
             if row:
@@ -176,14 +210,14 @@ class PersonalStore:
     def cli_session(self, challenge, origin, grant_id=None, run_id=None):
         # The browser session is checked, never refreshed, by CLI and stream reads.
         with self.connect() as db:
-            row = db.execute("""
+            row = db.execute(f"""
                 SELECT u.user_id,u.username,w.workspace_id,g.grant_id,g.scope,g.expires_at
                 FROM tilesim_cli_grants g JOIN tilesim_sessions s ON s.digest=g.session_digest
                 JOIN tilesim_users u USING(user_id)
                 JOIN tilesim_workspaces w ON w.personal_owner=u.user_id
                 WHERE g.challenge=%s AND g.origin=%s AND u.enabled AND g.expires_at>now()
                   AND (%s::uuid IS NULL OR g.grant_id=%s)
-                  AND s.issued_at > now()-interval '8 hours' AND s.last_seen > now()-interval '30 minutes'
+                  AND {SESSION_VALID}
                   AND (%s::text IS NULL OR EXISTS (
                       SELECT 1 FROM tilesim_runs r WHERE r.owner_id=u.user_id AND r.workspace_id=w.workspace_id
                         AND r.run_id=%s AND r.deleted_at IS NULL))
@@ -250,7 +284,7 @@ class PersonalStore:
             """, (name.casefold(), challenge)).fetchone()
             return row[0] if row else None
 
-    def complete_reset(self, user, challenge, password_hash, token, previous):
+    def complete_reset(self, user, challenge, password_hash, token, previous, *, remembered=False):
         with self.connect() as db:
             if not db.execute("""
                 SELECT 1 FROM tilesim_users WHERE user_id=%s AND enabled AND password_hash IS NULL FOR UPDATE
@@ -261,7 +295,7 @@ class PersonalStore:
             """, (user, challenge)).rowcount:
                 return False
             db.execute("UPDATE tilesim_users SET password_hash=%s WHERE user_id=%s", (password_hash, user))
-            self.issue(db, user, token, previous)
+            self.issue(db, user, token, previous, remembered)
             self.audit(db, user, "account.reset.complete")
             return True
 
@@ -317,11 +351,11 @@ class PersonalStore:
     def review_runs(self, token, user, before, owner_key):
         """Return only the admin projection. Normal run and artifact APIs stay owner-only."""
         with self.connect() as db:
-            allowed = db.execute("""
+            allowed = db.execute(f"""
                 SELECT 1 FROM tilesim_run_admins a JOIN tilesim_sessions s USING(user_id)
                 JOIN tilesim_users u USING(user_id)
                 WHERE a.user_id=%s AND s.digest=%s AND u.enabled
-                  AND s.issued_at > now()-interval '8 hours' AND s.last_seen > now()-interval '30 minutes'
+                  AND {SESSION_VALID}
                 FOR SHARE OF s
             """, (user, fingerprint(token))).fetchone()
             if not allowed:
@@ -386,11 +420,11 @@ class PersonalStore:
 
     def stream_allowed(self, token, run_id):
         with self.connect() as db:
-            return bool(db.execute("""
+            return bool(db.execute(f"""
                 SELECT 1 FROM tilesim_sessions s JOIN tilesim_users u USING(user_id)
                 JOIN tilesim_runs r ON r.owner_id=u.user_id
                 WHERE s.digest=%s AND u.enabled AND r.run_id=%s AND r.deleted_at IS NULL
-                  AND s.issued_at > now()-interval '8 hours' AND s.last_seen > now()-interval '30 minutes'
+                  AND {SESSION_VALID}
             """, (fingerprint(token), run_id)).fetchone())
 
     def load(self, run_id):

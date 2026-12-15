@@ -15,7 +15,7 @@ const MAX_COLUMNS = 4;
 
 function isBackbone(device: TopologyDevice): boolean {
   const category = topologyNodeCategory(device.device_type);
-  return category === "network" && /switch|router|bridge/i.test(device.device_type || "");
+  return category === "network" && /switch/i.test(device.device_type || "");
 }
 
 function byId(left: TopologyDevice, right: TopologyDevice): number {
@@ -160,7 +160,7 @@ function placeRows(result: Record<string, LayoutPosition>, rows: TopologyDevice[
 
 /**
  * Connected components receive separate vertical bands. Network fabric is
- * placed above adapters/endpoints; peer-only GPU fabrics become a 2×2 grid;
+ * placed above endpoints; peer-only GPU fabrics become a 2×2 grid;
  * isolated devices are collected in a final unconnected band.
  */
 export function layoutTopology(

@@ -26,7 +26,7 @@ async function fixture(t, handler) {
 
 test("rejects artifact corruption and keeps large integer precision", async t => {
   const runId = "run-fixture";
-  const body = '{"run_id":"run-fixture","contract_version":"contract.v1","schema_version":"schema.v1","ps":9007199254740993}';
+  const body = '{"run_id":"run-fixture","contract_version":"contract.v1","schema_version":"schema.v1","a/b":[{"~ps":9007199254740993,"zero":0}]}';
   let corrupted = false;
   const base = await fixture(t, (req,res) => {
     if (req.url.endsWith("/artifacts")) {
@@ -40,7 +40,18 @@ test("rejects artifact corruption and keeps large integer precision", async t =>
   });
   const args = [cli, ...base, "artifact", "get", "--run-id", runId, "--artifact-id", "metrics"];
   assert.match((await execute(process.execPath,args)).stdout,/9007199254740993/);
+  const selected = [...args,"--pointer","/a~1b/0/~0ps","--with-source"];
+  const {stdout} = await execute(process.execPath,selected);
+  assert.match(stdout,/"value":9007199254740993/);
+  assert.deepEqual(JSON.parse(stdout).source, {
+    run_id: runId, artifact_id: "metrics", sha256: createHash("sha256").update(body).digest("hex"), pointer: "/a~1b/0/~0ps",
+  });
+  assert.equal((await execute(process.execPath,[...args,"--pointer","/a~1b/0/zero"])).stdout.trim(),"0");
+  for (const pointer of ["/a~1b/-1", "/a~1b/00", "/a~1b/length", "/a~1b/0/~0ps/value", "/~2"]) {
+    await assert.rejects(execute(process.execPath,[...args,"--pointer",pointer]), /JSON Pointer/);
+  }
   corrupted = true;
+  await assert.rejects(execute(process.execPath,[...args,"--pointer","/a~1b/0/zero"]),/SHA-256 mismatch/);
   await assert.rejects(execute(process.execPath,args), error => error.code === 2 && /SHA-256 mismatch/.test(error.stderr));
 });
 
@@ -59,6 +70,46 @@ test("wait resumes SSE and tolerates a transient polling failure", async t => {
   await assert.rejects(execute(process.execPath,[cli,...base,"run","wait","--run-id","run-fixture","--timeout","5"]),
     error => error.code === 3 && JSON.parse(error.stdout).status === "incomplete");
   assert.deepEqual(resume,[undefined,"1"]);
+});
+
+test("run summary and compare preserve evidence states, exact integers, ordering and run binding", async t => {
+  let wrongRun = false;
+  const base = await fixture(t, (req, res) => {
+    const id = req.url.split("/")[3];
+    const body = '{"schema_version":"tilesim.s1_runtime_event_summary.v1","run_id":"' +
+      (wrongRun ? "run-other" : id) + '","complete_events":' + (id === "run-a" ? "0" : "9007199254740993") + '}';
+    if (req.url.endsWith("/artifacts")) {
+      res.end(JSON.stringify({
+        run_id: id, api_version: catalog.apiVersion, schema_set_revision: catalog.schemaRevision,
+        schema_version: "tilesim.bridge.artifact_manifest.v2",
+        artifacts: [
+          {artifact_id: "runtime-summary", contract_status: "supported", schema_identity: "tilesim.s1_runtime_event_summary.v1",
+            bytes: Buffer.byteLength(body), sha256: createHash("sha256").update(body).digest("hex")},
+          {artifact_id: "tail-cause-chain", content_status: "expected_absence"},
+        ],
+        rejected_artifacts: [{artifact_id: "metrics", reason: "unsupported_schema"}],
+      }));
+    } else if (req.url.endsWith("/files/runtime-summary")) res.end(body);
+    else if (req.url.endsWith("/runs")) res.end(JSON.stringify({runs: [
+      {run_id: "run-active", status: "running"}, {run_id: "run-b", status: "completed"}, {run_id: "run-a", status: "completed"},
+    ]}));
+    else res.end(JSON.stringify({run_id: id, status: id === "run-active" ? "running" : "completed"}));
+  });
+  const run = (...args) => execute(process.execPath, [cli, ...base, "run", ...args]);
+  const recent = await run("list", "--status", "completed", "--limit", "1");
+  assert.deepEqual(JSON.parse(recent.stdout).runs, [{run_id: "run-b", status: "completed"}]);
+  const comparison = await run("compare", "--run-id", "run-a", "--against", "run-b");
+  const {runs} = JSON.parse(comparison.stdout);
+  assert.deepEqual(runs.map(row => row.run_id), ["run-a", "run-b"]);
+  assert.equal(runs[0].report.complete_events, 0);
+  assert.match(comparison.stdout, /"complete_events":9007199254740993/);
+  assert.equal(runs[0].evidence["tail-cause-chain"].state, "expected_absence");
+  assert.equal(runs[0].evidence.metrics.reason, "unsupported_schema");
+  assert.equal(runs[0].evidence.validation.state, "missing");
+  assert.equal(JSON.parse((await run("summary", "--run-id", "run-active")).stdout).report, null);
+  await assert.rejects(run("compare", "--run-id", "run-a", "--against", "run-a"), /distinct run IDs/);
+  wrongRun = true;
+  await assert.rejects(run("summary", "--run-id", "run-a"), /run ID mismatch/);
 });
 
 test("events delivers data while the SSE connection remains open", async t => {
@@ -80,7 +131,7 @@ test("events delivers data while the SSE connection remains open", async t => {
   assert.deepEqual(await completion,[0,null]);
 });
 
-test("personal pairing requires a verified HTTPS origin, even on loopback", async () => {
+test("personal pairing defaults to HTTPS, even on loopback", async () => {
   for (const [site, command, reason] of [
     ["http://example.invalid", ["run", "list"], /require HTTPS/],
     ["http://127.0.0.1", ["auth", "login"], /pairing requires HTTPS/],
@@ -89,6 +140,14 @@ test("personal pairing requires a verified HTTPS origin, even on loopback", asyn
     await assert.rejects(execute(process.execPath, [cli, "--base-url", site, ...command]),
       error => error.code === 2 && reason.test(error.stderr) && !error.stderr.includes("Pairing code"));
   }
+});
+
+test("local personal pairing is opt-in, restricted to an explicit numeric loopback origin and port", async () => {
+  for (const origin of ["http://127.0.0.1", "http://localhost:5184", "http://127.0.0.1:5184/", "https://example.invalid"]) {
+    await assert.rejects(execute(process.execPath, [cli, "--base-url", origin, "--local-personal", "auth", "login"]),
+      /exact local personal site/);
+  }
+  await assert.rejects(execute(process.execPath, [cli, "--base-url", "http://127.0.0.1:5184", "--local-personal", "--http-trial", "auth", "login"]), /without --http-trial/);
 });
 
 test("HTTP trial pairing is explicit and limited to canonical private IPv4 origins", async () => {

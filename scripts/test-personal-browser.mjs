@@ -39,6 +39,7 @@ try {
     assert.deepEqual(await page.evaluate(async () => (await fetch("/api/runs")).json()), { runs: [] });
   };
   await page.goto(origin + "/skill");
+  await page.getByRole("button", { name: "立即注册", exact: true }).click();
   await signIn(true);
   await page.getByRole("button", { name: /CLI 配对与授权/ }).click();
   await page.locator("#cli-code").fill(randomBytes(32).toString("hex"));
@@ -55,13 +56,15 @@ try {
   assert.deepEqual(download, [200, "no-store", 80, 75]);
   await page.goto(origin + "/overview");
   await page.reload();
+  await logout.waitFor();
+  const session = (await page.context().cookies(origin)).find((cookie) => cookie.name === "__Host-tilesim");
+  assert(session?.httpOnly && session.secure && session.expires > Date.now() / 1000 + 6 * 86400);
+  assert.equal(await page.evaluate(() => window.tilesimAccount.username), name);
   await logout.click();
-  await page.getByRole("button", { name: "已有账号？直接登录" }).click();
   await signIn(false);
   const admin = page.getByRole("button", { name: "管理后台", exact: true });
   assert.equal(await admin.count(), 0);
   await logout.click();
-  await page.getByRole("button", { name: "已有账号？直接登录" }).click();
   await page.getByRole("button", { name: "忘记密码？" }).click();
   const request = page.locator("#reset-id");
   await request.waitFor();
@@ -83,10 +86,8 @@ try {
   await logout.waitFor();
   assert.equal(await page.evaluate(() => window.tilesimAccount.username), "browser-recovery");
   await logout.click();
-  await page.getByRole("button", { name: "已有账号？直接登录" }).click();
   await signIn(false, "browser-recovery", replacement);
   await logout.click();
-  await page.getByRole("button", { name: "已有账号？直接登录" }).click();
   await signIn(false, "browser-reviewer", "correct horse battery");
   await admin.click();
   const dialog = page.getByRole("dialog", { name: "管理后台 · 全部运行" });

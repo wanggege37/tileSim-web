@@ -11,9 +11,14 @@ it("keeps one-time password recovery separate from sign-in and role changes", ()
   const request = { ...credentials, reset_proof: "ab".repeat(32) };
   expect(bridgePaths.resetPersonalPassword()).toBe("/auth/reset-password");
   expect(valid(request)).toBe(true);
+  expect(valid({ ...request, remember_me: true })).toBe(true);
+  expect(valid({ ...request, remember_me: "true" })).toBe(false);
+  const validLogin = ajv.compile(login);
+  expect(validLogin({ ...credentials, remember_me: false })).toBe(true);
+  expect(validLogin({ ...credentials, remember_me: 1 })).toBe(false);
   expect(valid(credentials)).toBe(false);
   expect(valid({ ...request, password: "short" })).toBe(false);
   expect(valid({ ...request, reset_proof: "reset-" + request.reset_proof })).toBe(false);
   expect(valid({ ...request, can_review_runs: true })).toBe(false);
-  expect(ajv.compile(login)(request)).toBe(false);
+  expect(validLogin(request)).toBe(false);
 });

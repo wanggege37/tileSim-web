@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { computed } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
 import RecordPager from "../../../components/ui/RecordPager.vue";
@@ -52,7 +53,7 @@ const { page, pages: pageCount, visibleRecords } = useRecordPage(recordPages);
               <small v-if="entry.windowEndPs !== null">{{ formatPicoseconds(entry.windowEndPs) }}</small>
             </td>
             <td>
-              <code v-if="entry.partitionId !== null">{{ entry.partitionId }}</code>
+              <code v-if="entry.partitionId !== null">{{ reportLabel(entry.partitionId) }}</code>
               <span v-else class="week8-stream-records__missing">{{ t("后端未写出该字段") }}</span>
             </td>
             <td class="numeric">

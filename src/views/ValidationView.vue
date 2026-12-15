@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../lib/subsystem-labels";
 import { computed } from "vue";
 import { AlertTriangle, Check, ChevronDown, CircleMinus, Layers3, ShieldCheck } from "@lucide/vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -20,7 +21,7 @@ const { state } = useDashboard();
 const { t } = useI18n();
 const report = computed(() => state.bundle.validation);
 const claim = computed(() => semanticField("allowed_claim_scope", report.value?.trace_provenance?.allowed_claim_scope));
-const claimSummary = computed(() => report.value?.claim_scope_summary?.trim());
+const claimSummary = computed(() => reportLabel(report.value?.claim_scope_summary?.trim()));
 function provenanceField(field: string, value: unknown, path: string) {
   return { ...semanticField(field, value), sourcePath: value == null ? null : `validation:/${path}` };
 }
@@ -172,7 +173,7 @@ function fieldHelp(field: ReturnType<typeof semanticField>) {
             </div>
             <div>
               <small>{{ executionLayerName(check.subsystem) }}</small
-              ><strong>{{ check.check_id }}</strong>
+              ><strong>{{ reportLabel(check.check_id) }}</strong>
               <p>
                 <small>{{ backendExplanation(check.detail).label }}</small>
                 {{ backendExplanation(check.detail).text }}

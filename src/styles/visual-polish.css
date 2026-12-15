@@ -8,8 +8,8 @@
  */
 
 :root {
-  --motion-panel: 220ms;
-  --motion-route: 180ms;
+  --motion-panel: 300ms;
+  --motion-route: 340ms;
   --motion-disclosure: 240ms;
 }
 
@@ -44,10 +44,12 @@
   *,
   *::before,
   *::after {
-    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: 0s !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.001ms !important;
+    transition-duration: 0s !important;
   }
 }
 
@@ -137,18 +139,14 @@
   display: none;
 }
 
-.structured-block--policy > summary::after {
-  width: 0;
-  height: 0;
+.structured-block--policy > summary .policy-chevron {
   margin-left: auto;
-  border-right: 4px solid transparent;
-  border-left: 4px solid transparent;
-  border-top: 5px solid var(--muted);
-  content: "";
-  transition: transform var(--motion-interaction) var(--ease-standard);
+  color: var(--muted);
+  transition: transform var(--motion-disclosure) var(--ease-emphasized);
 }
 
-.structured-block--policy[open] > summary::after {
+.structured-block--policy[open] > summary .policy-chevron {
+  color: var(--accent-ink);
   transform: rotate(180deg);
 }
 
@@ -243,52 +241,38 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 7%, transparent);
 }
 
-.route-view-enter-active,
-.route-view-leave-active {
-  transition: transform var(--motion-route) var(--ease-emphasized);
-  will-change: transform;
+@media (prefers-reduced-motion: no-preference) {
+  .route-view-enter-active {
+    transition: transform var(--motion-route) cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .route-view-enter-from {
+    transform: translateY(12px);
+  }
+  .input-mode-enter-active,
+  .module-panel-enter-active {
+    transition: transform var(--motion-panel) var(--ease-emphasized);
+  }
+  .input-mode-enter-from,
+  .module-panel-enter-from {
+    transform: translateY(9px);
+    transform-origin: center top;
+  }
+  .bar-waiting {
+    visibility: hidden;
+  }
+  .bar-revealed {
+    transform-origin: left center;
+    animation: bar-reveal 680ms var(--bar-delay) cubic-bezier(0.18, 0.86, 0.28, 1) backwards;
+    transition: width 360ms var(--ease-emphasized);
+  }
 }
-
-.route-view-enter-from,
-.route-view-leave-to {
-  /* Keep route content readable while it slides; opacity changes on a full
-   * page surface create inaccessible intermediate contrast states. */
-  opacity: 1;
-}
-
-.route-view-enter-from {
-  transform: translateY(8px);
-}
-
-.route-view-leave-to {
-  transform: translateY(-4px);
-}
-
-.input-mode-enter-active,
-.input-mode-leave-active {
-  transition: transform var(--motion-panel) var(--ease-emphasized);
-  will-change: transform;
-}
-
-.input-mode-enter-from {
-  transform: translateY(10px) scale(0.995);
-}
-
-.input-mode-leave-to {
-  transform: translateY(-6px) scale(0.997);
-}
-
-/* The component already owns this transition in the template. The previous
- * token was the global 0ms base duration, which made the switch look abrupt. */
-.module-panel-enter-active,
-.module-panel-leave-active {
-  transition: transform var(--motion-panel) var(--ease-emphasized);
-  will-change: transform;
-}
-
-.module-panel-enter-from,
-.module-panel-leave-to {
-  opacity: 1;
+@keyframes bar-reveal {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .segmented-control button,
@@ -526,7 +510,7 @@ details[open] > :not(summary) {
 
 @keyframes ts-view-enter {
   from {
-    transform: translateY(4px);
+    transform: translateY(10px);
   }
   to {
     transform: none;
@@ -535,7 +519,7 @@ details[open] > :not(summary) {
 
 @keyframes ts-detail-reveal {
   from {
-    transform: translateY(6px) scale(0.995);
+    transform: translateY(6px);
   }
   to {
     transform: none;
@@ -625,7 +609,7 @@ details[open] > :not(summary) {
 }
 
 .execution-replay-panel .replay-cursor-readout {
-  min-width: 9ch;
+  min-width: 17ch;
   padding: 5px 8px;
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
   border-radius: var(--radius-control);
@@ -634,8 +618,9 @@ details[open] > :not(summary) {
 }
 
 .execution-replay-panel .replay-track__canvas {
-  border-color: color-mix(in srgb, var(--line-strong) 78%, var(--accent) 22%);
-  background: color-mix(in srgb, var(--surface-subtle) 82%, var(--canvas));
+  border-color: var(--line);
+  border-radius: 7px;
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 10%), var(--surface-subtle);
 }
 
 .execution-replay-panel .replay-marker {
@@ -702,43 +687,6 @@ details[open] > :not(summary) {
   background: color-mix(in srgb, var(--accent-soft) 52%, var(--surface));
 }
 
-.execution-replay-panel .replay-topology__svg {
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-subtle) 86%, var(--canvas));
-}
-
-.execution-replay-panel .replay-topology__links line,
-.execution-replay-panel .replay-topology__nodes rect {
-  transition:
-    stroke var(--motion-route) var(--ease-standard),
-    stroke-width var(--motion-route) var(--ease-standard),
-    fill var(--motion-route) var(--ease-standard);
-}
-
-.execution-replay-panel .replay-marker--active {
-  box-shadow:
-    0 0 0 2px var(--ink),
-    0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.execution-replay-panel .replay-marker--event.replay-marker--active {
-  box-shadow:
-    0 0 0 2px var(--ink),
-    0 0 0 5px color-mix(in srgb, var(--warning) 24%, transparent);
-}
-
-.execution-replay-panel .replay-topology__links line.is-highlighted {
-  stroke-dasharray: 6 4;
-}
-
-.execution-replay-panel .replay-topology__links line.is-active {
-  stroke-dasharray: 8 5;
-}
-
-.execution-replay-panel .replay-topology__nodes g.is-active rect {
-  stroke-width: 3;
-}
-
 @keyframes ts-replay-panel-in {
   from {
     opacity: 0;
@@ -750,33 +698,140 @@ details[open] > :not(summary) {
   }
 }
 
-/* Open sections. A panel was a card: stroke, radius, fill, and a contact
-   shadow. Stacked on the canvas, and again inside each other, that read as a
-   grid of boxes. Sections now sit on the page; a hairline separates neighbours.
-   Controls, tables, and the topology canvas keep their own edges. */
-.panel {
+/* Shared work surfaces. Keep nested editors flat inside their parent panel. */
+.view-stack > .panel,
+.view-stack > .stat-grid,
+.experiment-setup,
+.history-toolbar,
+.view-stack > .analysis-stage {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow);
+}
+.view-stack > .panel:not(.history-panel) {
+  padding-inline: var(--space-panel);
+  padding-bottom: var(--space-panel);
+}
+.view-stack > details.panel:not([open]) {
+  padding-block: 0;
+}
+.view-stack > .panel > .panel-header {
+  padding-block: 18px;
+}
+.view-stack > .stat-grid {
+  gap: 0;
+  padding-block: 6px;
+}
+.view-stack > .stat-grid .stat-card {
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
-
-.view-stack > .panel + .panel,
-.experiment-main > .panel + .panel {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
+.view-stack > .stat-grid .stat-card + .stat-card {
+  border-inline-start: 1px solid var(--line);
 }
-
-/* The experiment identity and input controls form one setup surface. The
-   fields provide the hierarchy, so numbered section banners only add noise. */
+.view-stack > .stat-grid .stat-card:not(.stat-card--muted) > strong {
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.view-stack > .stat-grid .stat-card:hover {
+  transform: none;
+  background: var(--panel-strong);
+}
 .experiment-setup {
   display: grid;
   min-width: 0;
   padding: 0 24px 22px;
-  border-block: 1px solid var(--line);
-  background: color-mix(in srgb, var(--panel) 42%, transparent);
+  container-type: inline-size;
 }
-
+.experiment-setup-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -24px;
+  padding: 18px 24px;
+  font-size: 17px;
+  font-weight: 620;
+  background: linear-gradient(105deg, var(--accent-soft), var(--panel-strong) 54%);
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  border-bottom: 1px solid var(--line);
+}
+.experiment-setup-title svg {
+  color: var(--accent-ink);
+}
+.experiment-setup .form-grid--identity {
+  padding-block: 0 20px;
+}
+.experiment-input-settings {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.experiment-input-settings .experiment-model-field {
+  margin: 0;
+  flex: 1 1 240px;
+}
+.experiment-input-settings .experiment-input-toolbar {
+  padding: 0;
+}
+.experiment-input-settings .segmented-control {
+  border-color: transparent;
+  border-radius: 10px;
+}
+.experiment-input-settings .segmented-control button {
+  font-size: 13px;
+  font-weight: 550;
+}
+.experiment-input-settings .segmented-control button.active {
+  color: var(--accent-ink);
+  background: var(--panel);
+  box-shadow: 0 1px 4px #0e123521;
+}
+.experiment-layout .run-submit-actions {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  bottom: 10px;
+  box-shadow: var(--shadow-raised);
+}
+.experiment-setup .field > span:first-child {
+  font-weight: 550;
+}
+.experiment-setup .field > span small {
+  font: 450 12px/1.5 var(--font-mono);
+}
+.experiment-setup .experiment-identity-panel .field input,
+.experiment-setup .experiment-identity-panel .select-menu__trigger,
+.experiment-input-settings .select-menu__trigger {
+  min-height: 40px;
+}
+.experiment-setup .field :is(input, select, .select-menu__trigger):not(:focus):not(:hover):not([aria-expanded="true"]) {
+  border-color: var(--line-strong);
+}
+.experiment-setup .schema-control-group header strong {
+  font-size: 16px;
+}
+.experiment-setup .schema-control-group header svg {
+  color: var(--accent-ink);
+}
+@container (min-width: 905px) {
+  .experiment-setup .experiment-identity-panel .form-grid--identity {
+    grid-template-columns: 1.5fr 1.45fr 0.85fr 0.85fr;
+  }
+  .experiment-setup .experiment-identity-panel .field--wide {
+    grid-column: auto;
+  }
+}
+@container (min-width: 930px) and (max-width: 1350px) {
+  .experiment-setup .control-sections .form-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .experiment-setup > .panel {
   min-width: 0;
   padding-inline: 0;
@@ -890,82 +945,41 @@ details[open] > :not(summary) {
   }
 }
 
-.stat-grid {
-  gap: 0;
-  border: 0;
-  border-block: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-
-.stat-card {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+.experiment-module-navigation .experiment-module-card {
+  min-height: 54px;
+  padding: 10px 14px;
+  align-items: center;
+  border-radius: 11px;
   box-shadow: none;
 }
-
-.stat-card + .stat-card {
-  border-left: 1px solid var(--line);
+.experiment-module-card:not(.has-error)::before {
+  display: none;
 }
-
-.stat-card:hover,
-.visualization-panel:hover {
-  box-shadow: none;
+.experiment-module-card.is-active {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
   transform: none;
 }
-
-.experiment-module-card:hover,
-.experiment-module-card.is-active {
-  background: transparent;
-  box-shadow: none;
-  transform: none;
+.experiment-module-card .experiment-module-card__icon {
+  background: var(--surface-muted);
+  color: var(--muted);
+  border: 0;
+  border-radius: 8px;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
-
-.experiment-module-card:hover,
-.experiment-module-card.is-active {
-  border-color: transparent;
+.experiment-module-card.is-active .experiment-module-card__icon {
+  color: var(--on-accent);
+  background: var(--accent);
 }
-
-.experiment-module-card.is-active::before {
-  inset: 4px auto 4px 0;
-}
-
 .experiment-module-card.is-active .experiment-module-card__body strong {
   color: var(--accent-ink);
 }
-
 .visualization-panel {
   box-shadow: none;
 }
-
-.experiment-module-card:hover .experiment-module-card__icon,
-.experiment-module-card.is-active .experiment-module-card__icon {
-  background: transparent;
-  transform: none;
-}
-
-.experiment-module-card {
-  min-height: 0;
-  padding: 8px 2px 10px;
-  border-color: transparent;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.experiment-module-card__icon {
-  width: auto;
-  height: auto;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.experiment-module-card.is-active {
-  color: var(--ink);
-}
-
 .execution-replay-panel {
   border: 0;
   box-shadow: none;
@@ -973,9 +987,8 @@ details[open] > :not(summary) {
 }
 
 @media (max-width: 1120px) {
-  .stat-card + .stat-card {
-    border-left: 0;
-    border-top: 1px solid var(--line);
+  .view-stack > .stat-grid .stat-card + .stat-card {
+    border-inline-start: 0;
   }
 }
 

@@ -3,8 +3,8 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   调整仿真设置: "Adjust simulation settings",
   "选好任务和参数，复制一段可以直接发给 Agent 的话。":
     "Choose a task and settings, then copy a prompt you can send to your agent.",
-  "用 TileSim 的 s1_des_example 跑 DES。最大批大小设为 {batch}。":
-    "Run DES on TileSim's s1_des_example with maximum batch size {batch}.",
+  "用 TileSim 的内置推理示例 跑 DES。最大批大小设为 {batch}。":
+    "Run DES on TileSim's built-in inference example with maximum batch size {batch}.",
   "KV 容量设为 {tokens} tokens。": "Set KV capacity to {tokens} tokens.",
   "调度策略设为 {scheduler}。": "Set the scheduling policy to {scheduler}.",
   "其余设置保持默认。": "Keep all other settings at their defaults.",
@@ -27,12 +27,12 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   "候选值请填至少两个不同的整数，每个值在 1 到 64 之间。": "Enter at least two different whole numbers from 1 to 64.",
   "候选值里要包含基线。": "Include the baseline in the candidate values.",
   "最多跑几次要填 2 到候选值数量之间的整数。": "Enter a run limit from 2 to the number of candidates.",
-  "用 TileSim 的 s1_des_example 跑 DES 对照实验。基线最大批大小为 {baseline}，对照组为 {batch}，其余设置相同。":
-    "Compare two DES runs of TileSim's s1_des_example with maximum batch sizes {baseline} (baseline) and {batch} (variant). Keep all other settings the same.",
-  "准备一项 TileSim 的 s1_des_example DES 探索。基线最大批大小为 {baseline}，候选值为 {candidates}。":
-    "Prepare a DES exploration on TileSim's s1_des_example. Use a baseline maximum batch size of {baseline} and limit candidates to {candidates}.",
-  "用 TileSim 的 s1_des_example 跑 DES。最大批大小设为 {batch}，其余设置保持默认。":
-    "Run DES on TileSim's s1_des_example with maximum batch size {batch}. Keep the other settings at their defaults.",
+  "用 TileSim 的内置推理示例 跑 DES 对照实验。基线最大批大小为 {baseline}，对照组为 {batch}，其余设置相同。":
+    "Compare two DES runs of TileSim's built-in inference example with maximum batch sizes {baseline} (baseline) and {batch} (variant). Keep all other settings the same.",
+  "准备一项 TileSim 的内置推理示例 DES 探索。基线最大批大小为 {baseline}，候选值为 {candidates}。":
+    "Prepare a DES exploration on TileSim's built-in inference example. Use a baseline maximum batch size of {baseline} and limit candidates to {candidates}.",
+  "用 TileSim 的内置推理示例 跑 DES。最大批大小设为 {batch}，其余设置保持默认。":
+    "Run DES on TileSim's built-in inference example with maximum batch size {batch}. Keep the other settings at their defaults.",
   "先查站点支持的参数，把计划和校验结果列成表。只做校验，先别提交。":
     "Check the site's supported parameters, then show the plan and validation results in a table. Validate only, without submitting runs.",
   "只提交一次。": "Submit only one run.",
@@ -44,8 +44,8 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   "把有回放的运行分别保存到不同文件，注明路径和校验结果。":
     "Save any available replays to separate files and report their paths and verification results.",
   "填几个数，生成一句提问": "Build a prompt from your settings",
-  "用内置 S1 DES 示例试跑。把下面的话复制给 Agent，由它检查站点并执行。":
-    "Start with the built-in S1 DES example. Copy the prompt to your agent so it can check the site and run the task.",
+  "用内置推理示例试跑一次 DES 仿真。把下面的话复制给 Agent，由它检查站点并执行。":
+    "Start with the built-in inference example in DES mode. Copy the prompt to your agent so it can check the site and run the task.",
   "想做什么？": "What do you want to do?",
   跑一次: "Run once",
   对比两组: "Compare two runs",
@@ -70,10 +70,10 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
 
   "下载 Skill，查看安装和使用指南": "Download the skill and read the setup guide",
   "一句话，让 Agent 帮你跑 TileSim": "Ask your agent to run TileSim",
-  "把 TileSim Skill 加到你常用的 Codex、Claude Code，或者其他长得像 Agent 的东西里。然后说一句话，就能让它帮你跑仿真、对比配置，或者在你划的范围里试参数。":
-    "Add the TileSim Skill to Codex, Claude Code, or whatever agent you like. Then ask it to run a simulation, compare settings, or try values within bounds you set.",
-  "只要它能读这个文件、跑命令，还能连上 TileSim，就可以用。":
-    "If it can read the file, run commands, and reach TileSim, you're good to go.",
+  "安装 TileSim Skill 后，常用的 Agent 就能读取运行摘要、对比实验，或在指定次数内探索参数。":
+    "Install the TileSim Skill to let your agent read run summaries, compare experiments, or explore settings within a run budget.",
+  "在运行 TileSim 的电脑上安装，Agent 通过 CLI 直接访问本机工作区。":
+    "Install on the computer running TileSim. The agent uses the CLI to access this local workspace.",
   "下载 CLI + Skill 工具包": "Download CLI + Skill toolkit",
   开始使用: "Get started",
   "想怎么跑？": "What do you want to run?",
@@ -87,16 +87,16 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   按我的参数跑一次: "Run once with my settings",
   "告诉它跑哪个场景、改哪些数，跑完把结果发回来。":
     "Give it a scenario and the values to change, then ask for the results.",
-  "用 s1_des_example 跑一次 DES 仿真。最大批大小设为 4，调度用 FIFO，KV 缓存容量设为 8192 tokens。告诉我完成了多少请求、端到端延迟是多少，并保存回放。":
-    "Run s1_des_example once with DES. Set the maximum batch size to 4, use FIFO, and set KV cache capacity to 8,192 tokens. Report completed requests and end-to-end latency, and save the replay.",
+  "用内置推理示例 跑一次 DES 仿真。最大批大小设为 4，调度用 FIFO，KV 缓存容量设为 8192 tokens。告诉我完成了多少请求、端到端延迟是多少，并保存回放。":
+    "Run the built-in inference example once with DES. Set the maximum batch size to 4, use FIFO, and set KV cache capacity to 8,192 tokens. Report completed requests and end-to-end latency, and save the replay.",
   "告诉 Agent 要跑哪个场景、改哪些参数，以及需要哪些结果或文件。":
     "Tell the agent which scenario to run, which parameters to change, and which results or files you need.",
   "查看实际提交的参数、运行 ID、完成请求数和延迟。需要查看过程时，可以让 Agent 保存经过校验的回放。":
     "Check the submitted settings, run ID, completed requests, and latency. Ask the agent to save a verified replay if you want to inspect what happened.",
   "跑两组，看看差多少": "Run two setups and compare",
   "比如只改批大小，看看延迟快了多少。": "Change just the batch size, for example, and see how latency moves.",
-  "用 s1_des_example 的默认负载和 DES 分别跑最大批大小 1 和 4，只跑这两次。以 1 为基线，用表格给出运行 ID、完成请求数和端到端延迟变化。":
-    "Run the default s1_des_example workload with DES exactly twice, with maximum batch sizes 1 and 4. Use 1 as the baseline and give me a table with run IDs, completed requests, and the change in end-to-end latency.",
+  "用内置推理示例 的默认负载和 DES 分别跑最大批大小 1 和 4，只跑这两次。以 1 为基线，用表格给出运行 ID、完成请求数和端到端延迟变化。":
+    "Run the default inference example workload with DES exactly twice, with maximum batch sizes 1 and 4. Use 1 as the baseline and give me a table with run IDs, completed requests, and the change in end-to-end latency.",
   "指定基线、要改的参数和值。除指定参数外，两组保持相同的负载、拓扑和仿真精度。":
     "Specify a baseline, the parameter to change, and its values. Keep the workload, topology, and simulation fidelity fixed.",
   "看两组的完成请求数和同单位的延迟，再看相对基线的差值和百分比。两次都完成同一份负载，延迟才有可比性。":
@@ -104,8 +104,8 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   "让 Agent 自己试几组": "Let the agent explore",
   "你定目标、可改的参数和最多跑几次。它每跑完一轮，再决定下一轮试什么。":
     "Set the goal, allowed changes, and run limit. The agent uses each result to decide what to try next.",
-  "用 s1_des_example 跑 DES。从最大批大小 2 开始，在 1、2、4、8 中最多提交 3 次，包含基线。每轮看完结果再选下一组。只在完成全部 3 个请求的配置中找延迟最低的一组。":
-    "Run s1_des_example with DES. Start with maximum batch size 2 and submit at most three runs, including the baseline, using values from 1, 2, 4, and 8. Review each result before choosing the next value. Find the lowest latency among tested configurations that complete all three requests.",
+  "用内置推理示例 跑 DES。从最大批大小 2 开始，在 1、2、4、8 中最多提交 3 次，包含基线。每轮看完结果再选下一组。只在完成全部 3 个请求的配置中找延迟最低的一组。":
+    "Run the built-in inference example with DES. Start with maximum batch size 2 and submit at most three runs, including the baseline, using values from 1, 2, 4, and 8. Review each result before choosing the next value. Find the lowest latency among tested configurations that complete all three requests.",
   "给出目标、必须满足的条件、允许调整的参数和值，以及最多能提交几次实验。":
     "Give the agent an objective, required constraints, allowed parameters and values, and a maximum number of runs.",
   "看每轮试了什么、为什么选下一组，以及已测配置中哪一组最好。达到次数上限就停止，并说明还有哪些值没试过。":
@@ -114,19 +114,21 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   "ZIP 里有 Skill、全套 CLI、汇报模板和安装脚本。电脑上有 Node.js 20.3 或更新版本就行，CLI 的依赖已经一起打包。":
     "The ZIP includes the skill, full CLI, reporting templates, and installers. It needs Node.js 20.3 or later. All CLI dependencies are included.",
   "装到你常用的 Agent": "Install it for your agent",
-  "Windows 双击 install.cmd。macOS、Linux 或 WSL 在解压目录运行下面这条命令。默认给当前用户的 Codex 和 Claude Code 都装好，想只装一个，给命令加 --agent codex 或 --agent claude。":
-    "Double-click install.cmd on Windows. On macOS, Linux, or WSL, run the command below from the extracted folder. It installs for both Codex and Claude Code for the current user. Add --agent codex or --agent claude to choose one.",
-  "我用的是其他 Agent": "I use a different agent",
+  "Windows 双击 install.cmd，其他系统在解压目录运行下方命令。安装器会更新当前用户的同名 Skill。可在「开始使用.txt」中查看单独安装选项。":
+    "Double-click install.cmd on Windows, or run the following command from the extracted folder. This updates the current user’s TileSim Skill. See 开始使用.txt for per-agent options.",
+  "指定 Skill 安装目录": "Choose a Skill folder",
   "把整个 tilesim-cli 文件夹放进它的 Skill 目录。也可以保留解压后的文件夹，让 Agent 先读里面的 SKILL.md，再用同目录的 CLI。":
     "Place the entire tilesim-cli folder in its skill directory. You can also keep the extracted folder and ask your agent to read SKILL.md and use the CLI beside it.",
   首次连接: "First connection",
-  "装好后开一个新对话，发下面这句话，并说明独立桌面版的本机端口。":
-    "After installation, start a new chat and send the prompt below with the local desktop port.",
   "连不上怎么办？": "What if it cannot connect?",
   "请确认 Agent 能访问当前站点，并使用本站下载的工具包。若配对链接过期，请让 Agent 重新发起配对。":
     "Check that your agent can reach this site and uses the toolkit downloaded here. If the link expired, ask your agent to pair again.",
   "CLI 配对与授权": "CLI pairing and access",
   "手动连接终端，或撤销已授予 CLI 和 Agent 的访问权限。": "Connect a terminal manually or revoke CLI and agent access.",
+  "配对时加上 {flag}。": "Include {flag} when pairing.",
+  "装好后开一个新对话，把下方示例发给本机 Agent。":
+    "Start a new chat after installation and send the example to your local agent.",
+  "请用 tilesim-cli 连接本机版 {origin}。": "Use tilesim-cli to connect to the desktop site at {origin}.",
   "请用 tilesim-cli 连接 {origin}，发起 Agent 配对。":
     "Use tilesim-cli to connect to {origin} and start agent pairing.",
   "打开 Agent 发来的配对链接，核对账号后授权。默认只读，提交实验时需勾选管理权限。":
@@ -154,8 +156,8 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   "可以提供基线的运行 ID，要求 Agent 先核对站点、输入和仿真精度。如果一致，只跑对照组。如果不一致，让它列出差别，再决定是否重跑基线。":
     "Provide the baseline run ID and ask the agent to check the site, inputs, and simulation fidelity. If they match, run only the variant. If they differ, review the differences before deciding whether to rerun the baseline.",
   "一份对比结果长什么样？": "What does a comparison look like?",
-  "下面是标准 S1 合成负载的一次实测。两组均完成 3 个请求，批大小 4 相对基线的延迟减少 54.7 µs（约 0.26%）。":
-    "This comparison uses a measured result from the standard synthetic S1 workload. Both runs completed three requests. Batch size 4 reduced end-to-end latency by 54.7 µs, about 0.26%.",
+  "下面是标准推理合成负载的一次实测。两组均完成 3 个请求，批大小 4 相对基线的延迟减少 54.7 µs（约 0.26%）。":
+    "This comparison uses a measured result from the standard synthetic inference workload. Both runs completed three requests. Batch size 4 reduced end-to-end latency by 54.7 µs, about 0.26%.",
   最大批大小对比实测: "Measured batch-size comparison",
   最大批大小: "Maximum batch size",
   "端到端延迟（µs）": "End-to-end latency (µs)",
@@ -173,8 +175,8 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   换一组请求或设备连法: "Change the requests or device links",
   "想换请求数、Token 数、卡数或链路，先让 Agent 把配置列出来。":
     "Want different request counts, token counts, devices, or links? Ask for a draft setup first.",
-  "基于 s1_des_example 草拟一个自定义 DES 实验。使用 4 张模拟卡、TP=4，保留模板拓扑，增加到 4 个请求，每个请求预填充 512 tokens、生成 32 tokens。先检查参与设备、链路和 KV 容量，列出最终参数，只校验，先别运行。":
-    "Draft a custom DES experiment using s1_des_example. Use TP=4 on four simulated devices, keep the template topology, and configure four requests with 512 prefill tokens and 32 generated tokens each. Check participants, links, and KV capacity, then list and validate the final parameters without submitting.",
+  "基于内置推理示例 草拟一个自定义 DES 实验。使用 4 张模拟卡、TP=4，保留模板拓扑，增加到 4 个请求，每个请求预填充 512 tokens、生成 32 tokens。先检查参与设备、链路和 KV 容量，列出最终参数，只校验，先别运行。":
+    "Draft a custom DES experiment using the built-in inference example. Use TP=4 on four simulated devices, keep the template topology, and configure four requests with 512 prefill tokens and 32 generated tokens each. Check participants, links, and KV capacity, then list and validate the final parameters without submitting.",
   先说清工作负载和设备: "Describe the workload and devices",
   "说明请求数量、到达方式、输入和输出 Token、卡数及并行度。卡数是仿真拓扑里的设备数。TP 是单个请求参与张量并行的设备数，必须与实际参与设备列表一致。":
     "Specify request count, arrival pattern, input and output tokens, device count, and parallelism. Device count refers to the simulated topology. TP is the number of devices doing tensor parallel work for a request and must match its participant list.",
@@ -217,6 +219,7 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
   "先核对地址和运行 ID。如果站点已记录失败，查看错误原因和对应参数。查不到指标时，记录缺失原因，而不是把它填成 0。":
     "Check the site URL and run ID first. For a recorded failure, inspect the error and associated parameters. Mark unavailable metrics with an explanation.",
   开个新对话试一下: "Try it in a new chat",
-  "先发一句「帮我看看 TileSim 现在能跑什么，只查询」。想直接用 CLI，也可以在解压目录运行下面这条命令看帮助。":
-    "Try asking “What simulations can TileSim run right now? Just check.” To use the CLI directly, run the help command below from the extracted folder.",
+  "也可以在解压目录直接检查本机连接。": "You can also check the local connection from the extracted folder.",
+  "在运行 TileSim 的电脑上检查终端中的站点地址，并使用本站下载的工具包。":
+    "Check the site address on the computer running TileSim and use this site's toolkit.",
 };

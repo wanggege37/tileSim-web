@@ -416,6 +416,10 @@ describe("ReplayTimeline", () => {
     });
     expect(wrapper.findAll(".replay-marker--event")).toHaveLength(0);
     expect(wrapper.find(".replay-timeline__limit").text()).toContain("原始证据未被截断");
+    const bins = wrapper.findAll(".replay-density button");
+    expect(bins).toHaveLength(64);
+    await bins[32].trigger("click");
+    expect(wrapper.emitted("update:cursor")).toEqual([["1000"]]);
     expect(wrapper.get(".replay-large-evidence__count").text()).toContain("2001");
     expect(wrapper.get(".replay-large-evidence__viewport").attributes("aria-label")).toContain("2001");
     expect(wrapper.get(".replay-large-evidence").attributes("open")).toBeUndefined();
@@ -501,7 +505,13 @@ describe("ReplayTopologyCanvas", () => {
     expect(wrapper.findAll(".replay-topology__nodes g.is-active")).toHaveLength(3);
     expect(wrapper.findAll(".replay-topology__links line.is-active")).toHaveLength(2);
     expect(wrapper.findAll(".replay-topology__flow-link")).toHaveLength(2);
-    expect(wrapper.get(".replay-topology__flow-token").attributes("transform")).toContain("rotate(");
+    const position = () => wrapper.get(".replay-topology__flow-token").attributes("transform");
+    const initial = position();
+    expect(initial).toContain("rotate(");
+    await wrapper.setProps({ cursorPs: "9007199254740995000" });
+    expect(position()).not.toBe(initial);
+    await wrapper.setProps({ cursorPs: "9007199254740994000" });
+    expect(position()).toBe(initial);
     await wrapper.setProps({ cursorPs: "9007199254740998000" });
     expect(wrapper.findAll(".replay-topology__nodes g.is-active")).toHaveLength(0);
     expect(wrapper.findAll(".replay-topology__links line.is-active")).toHaveLength(0);

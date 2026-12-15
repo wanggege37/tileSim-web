@@ -11,9 +11,7 @@ import { createRunRequest } from "../../src/contracts/generated/experiment-valid
 import {
   buildExperimentRequestPreview,
   buildExperimentSurface,
-  buildParameterCatalog,
   createExperimentForm,
-  applyParameterEdits,
 } from "../../src/features/run-experiment";
 import {
   alignRuntimeForDenseExecution,
@@ -128,55 +126,6 @@ describe("published runtime engine closure", () => {
     ).toContain("calibration_level");
   });
 
-  it("keeps engine identity, phase and features out of scalar suggestions; rolls back invalid KV edits", () => {
-    const { surface, form } = surfaceAndForm();
-    const runtime = {
-      policy,
-      requests: [row],
-      engine_type: "vllm",
-      engine_semantic_version: "vllm.0.6.semantic.v1",
-      requested_features: [],
-    };
-    const runtimeJson = JSON.stringify(runtime);
-    const catalog = buildParameterCatalog({ surface, form, runtimeJson, topologyJson: JSON.stringify(topology) });
-    const paths = catalog.map((entry) => entry.path);
-    expect(paths).not.toContain("runtime_trace/engine_semantic_version");
-    expect(paths).not.toContain("runtime_trace/requested_features");
-    expect(paths).not.toContain("runtime_trace/requests[0]/phase");
-    expect(paths).not.toContain("runtime_trace/policy/batch_scheduler");
-    expect(catalog.find((entry) => entry.path === "run_name")?.maxLength).toBe(80);
-    const outcome = applyParameterEdits({
-      runtimeJson,
-      topologyJson: JSON.stringify(topology),
-      items: [
-        {
-          path: "runtime_trace/requests[0]/kv_tokens",
-          target: "runtime_trace",
-          value: 9,
-          old_value: 10,
-          label: "kv_tokens",
-        } as never,
-        {
-          path: "runtime_trace/policy/max_batch_size",
-          target: "runtime_trace",
-          value: 3,
-          old_value: 2,
-          label: "max_batch_size",
-        } as never,
-      ],
-    });
-    expect(outcome.applied).toEqual([]);
-    expect(outcome.runtimeJson).toBe(runtimeJson);
-    expect(outcome.rejected[0].reason).toContain("回滚");
-    const scheduler = applyParameterEdits({
-      runtimeJson,
-      topologyJson: JSON.stringify(topology),
-      items: [{ path: "overrides/runtime/batch_scheduler", target: "control", value: "fifo" } as never],
-    });
-    expect(scheduler.applied).toEqual([]);
-    expect(scheduler.rejected[0].reason).toContain("画像调度");
-  });
-
   it("rejects zero policy boundaries and dual workload size units in the generated contract", () => {
     const base = {
       scenario_id: "s1_des_example",
@@ -245,7 +194,13 @@ describe("published runtime engine closure", () => {
     } as unknown as Record<string, unknown>;
     const requests = draft.requests as Array<Record<string, unknown>>;
     enableDynamicRequests(draft, "vllm", ["gpu0"]);
-    expect(requests[0]).toMatchObject({ phase: "request", prompt_tokens: 1, decode_tokens: 1, kv_tokens: 2, tp_degree: 1 });
+    expect(requests[0]).toMatchObject({
+      phase: "request",
+      prompt_tokens: 1,
+      decode_tokens: 1,
+      kv_tokens: 2,
+      tp_degree: 1,
+    });
     expect(dynamicEngineIssue(draft)).toBeNull();
     switchToReplayRequests(draft, "decode");
     expect(engineModeOf(draft)).toBe("replay");
@@ -256,7 +211,7 @@ describe("published runtime engine closure", () => {
     const draft = structuredClone(generic) as typeof generic & {
       engine_type?: string;
       policy: { initial_kv_tokens?: number };
-      requests: Array<(typeof row) & { decode_tokens: number; message_size_bytes?: number }>;
+      requests: Array<typeof row & { decode_tokens: number; message_size_bytes?: number }>;
     };
     draft.policy.initial_kv_tokens = 256;
     draft.requests[0].decode_tokens = 0;

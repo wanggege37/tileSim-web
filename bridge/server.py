@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-from api import responses
+from api import claude_code, responses
 from infra import identity
 from repositories import runs as run_repository
 from services import execution
@@ -37,9 +37,7 @@ from services import run_intake as run_intake_service
 from services import trace_packages
 from services import week7
 from providers import assistant_model
-from providers import agent_intent
 from providers import evidence_agent as evidence_agent_provider_contract
-from providers.evidence_agent import ProviderError, ProviderStructuredOutputError, ProviderTimeoutError
 
 from agent_harness.contracts import (
     CONTRACT_REVISION as AGENT_HARNESS_CONTRACT_REVISION,
@@ -2848,15 +2846,7 @@ def _optimization_agent_next_candidate(session: dict[str, Any], candidate: dict[
             "attempt_history_omitted_count": int(attempt_history.get("omitted_count", 0) or 0),
         }
         def model_call(*, messages, tools, state):
-            # Optimization turns are isolated by their durable session identity; a panel model
-            # selection in another browser tab cannot change an in-flight decision.
-            return assistant_model.agent_decision(
-                messages,
-                tools=tools,
-                scope=assistant_model.bind_selection_scope(
-                    session["session_id"], session["principal"], session["workspace_id"]
-                ),
-            )
+            return assistant_model.agent_decision(messages, tools=tools)
         def tool_dispatch(*, tool_name, arguments, idempotency_key, state):
             current_session = optimization_store.get(session["session_id"])
             if not isinstance(current_session, dict):
@@ -4148,33 +4138,6 @@ def add_cors_headers(handler: SimpleHTTPRequestHandler) -> None:
     return responses.add_cors_headers(handler)
 
 
-def assistant_model_scope(
-    handler: SimpleHTTPRequestHandler,
-    *,
-    required: bool = False,
-) -> str | None:
-    """Read the non-secret browser session scope used to isolate model choices.
-
-    The scope is deliberately not an auth credential.  It only selects an in-memory model binding;
-    the normal Bridge principal/workspace headers still govern protected operations.  A malformed
-    scope is rejected instead of being silently treated as the legacy shared scope.
-    """
-
-    raw = handler.headers.get(assistant_model.SELECTION_SCOPE_HEADER, "").strip()
-    if not raw:
-        if required:
-            raise ValueError(
-                "The assistant model session scope header is required for this route."
-            )
-        return None
-    try:
-        principal = handler.headers.get("X-TileSim-Principal", "local-user").strip() or "local-user"
-        workspace = handler.headers.get("X-TileSim-Workspace", "local-workspace").strip() or "local-workspace"
-        return assistant_model.bind_selection_scope(raw, principal, workspace)
-    except ValueError as error:
-        raise ValueError("The assistant model session scope is invalid.") from error
-
-
 def write_json_file(handler: SimpleHTTPRequestHandler, path: Path) -> None:
     return responses.write_json_file(
         handler,
@@ -4658,15 +4621,9 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 ),
             )
         if path == "/api/agent/assistant-model":
-            try:
-                scope = assistant_model_scope(self)
-            except ValueError as error:
-                return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_assistant_model_session", str(error), field_path="/headers/X-TileSim-Assistant-Session", retryable=False)
-            descriptor = assistant_model.build_descriptor(scope=scope)
+            descriptor = assistant_model.build_descriptor()
             descriptor["schema_set_revision"] = SCHEMA_SET_REVISION
             return write_json(self, HTTPStatus.OK, descriptor)
-        if path == "/api/agent/assistant-model-catalogue":
-            return self.list_assistant_models()
         if path == "/api/agent/orchestration-capabilities":
             try:
                 snapshot = agent_orchestration_capability_snapshot()
@@ -4798,7 +4755,7 @@ class BridgeHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, X-Request-ID, Idempotency-Key, Last-Event-ID, X-TileSim-Principal, X-TileSim-Workspace, X-TileSim-Scopes, X-TileSim-Assistant-Session",
+            "Content-Type, X-Request-ID, Idempotency-Key, Last-Event-ID, X-TileSim-Principal, X-TileSim-Workspace, X-TileSim-Scopes",
         )
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -5138,16 +5095,11 @@ class BridgeHandler(SimpleHTTPRequestHandler):
             return self.save_harness_checkpoint(parts[3])
         if path == "/api/agent/tools/call":
             return self.call_harness_tool()
-        if path == "/api/agent/scenario-plan":
-            return self.plan_agent_scenario()
-        if path == "/api/agent/intent":
-            return self.classify_agent_intent()
-        if path == "/api/agent/scenario-chat":
-            return self.stream_agent_scenario_chat()
-        if path == "/api/agent/result-analysis":
-            return self.stream_agent_result_analysis()
-        if path == "/api/agent/assistant-model-selection":
-            return self.select_agent_assistant_model()
+        if path == "/api/agent/claude-code":
+            try:
+                return claude_code.handle(self, WEB_ROOT, harness_json_body, write_error, add_contract_headers)
+            except HarnessContractError:
+                return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_claude_request", "请求格式有误。", retryable=False)
         if path == "/api/agent/run-intake-preview":
             return self.preview_agent_run_intake()
         if path == "/api/week7/calibration-example":
@@ -5497,452 +5449,6 @@ class BridgeHandler(SimpleHTTPRequestHandler):
             HTTPStatus.ACCEPTED,
             creation_response(metadata, idempotent_replay=False),
         )
-
-    def plan_agent_scenario(self) -> None:
-        """Ask the configured assistant model for one scenario plan.
-
-        The reply is a proposal only: this endpoint writes no document and creates no run.  Every proposed
-        parameter is validated against the published parameter catalogue before it is returned, and a hidden
-        reasoning trace inside the provider reply is dropped by the provider adapter instead of being
-        returned or retained.
-        """
-        # Model calls must carry an explicit browser/session binding.  The
-        # legacy process-wide selection scope is retained only for direct
-        # Python compatibility; HTTP model routes fail closed when a
-        # caller omits the binding so one tab cannot inherit another
-        # user's selected model.
-        try:
-            scope = assistant_model_scope(self, required=True)
-        except ValueError as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_model_session",
-                str(error),
-                field_path="/headers/X-TileSim-Assistant-Session",
-                retryable=False,
-            )
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > MAX_REQUEST_BYTES:
-                raise ValueError("Request body must be between 1 byte and 2.1 MB.")
-            request = json.loads(self.rfile.read(length), parse_constant=reject_nonfinite_json)
-            if not isinstance(request, dict):
-                raise ValueError("Request body must be a JSON object.")
-            instruction = assistant_model.validate_instruction(request.get("instruction"))
-        except (ValueError, json.JSONDecodeError) as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_instruction",
-                str(error),
-                field_path="/instruction",
-                retryable=False,
-            )
-        try:
-            plan = assistant_model.plan(instruction, scope=scope)
-        except ProviderTimeoutError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_timeout",
-                "The assistant model channel did not answer within its configured timeout.",
-                retryable=True,
-            )
-        except ProviderError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_unavailable",
-                "The assistant model channel is unavailable.",
-                retryable=True,
-            )
-        plan["schema_set_revision"] = SCHEMA_SET_REVISION
-        return write_json(self, HTTPStatus.OK, plan)
-
-    def classify_agent_intent(self) -> None:
-        """Return a model proposal constrained to the caller's published page catalog."""
-        raw_scope = self.headers.get(assistant_model.SELECTION_SCOPE_HEADER, "").strip()
-        try:
-            scope = assistant_model_scope(self, required=True)
-        except ValueError as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_model_session",
-                str(error),
-                field_path="/headers/X-TileSim-Assistant-Session",
-                retryable=False,
-            )
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > MAX_REQUEST_BYTES:
-                raise ValueError("Request body is outside the supported size limit.")
-            request = json.loads(self.rfile.read(length), parse_constant=reject_nonfinite_json)
-            if not isinstance(request, dict):
-                raise ValueError("Request body must be a JSON object.")
-            required = {"schema_identity", "contract_revision", "session_id", "user_goal", "current_page", "page_catalog", "run_id", "run_context_revision", "backend_identity", "schema_set_revision", "input_snapshot_digest"}
-            if set(request) != required or request.get("schema_identity") != agent_intent.REQUEST_SCHEMA_IDENTITY or request.get("contract_revision") != agent_intent.CONTRACT_REVISION:
-                raise ValueError("Intent request does not match the published contract.")
-            if request.get("session_id") != raw_scope:
-                raise ValueError("Intent request session_id must match the assistant session scope.")
-            if not isinstance(request["user_goal"], str) or not request["user_goal"].strip() or len(request["user_goal"]) > 20_000:
-                raise ValueError("Intent goal is invalid.")
-            # Intent classification is bound to this Bridge instance, not to
-            # an arbitrary identity object supplied by a browser or model.
-            # A stale backend must fail before any Provider call or response
-            # mirroring can occur.
-            current_backend_identity = harness_backend_identity()
-            agent_intent.validate_request(request, SCHEMA_SET_REVISION, current_backend_identity)
-        except (ValueError, json.JSONDecodeError, ProviderStructuredOutputError):
-            return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_agent_intent_request", "The intent request is invalid.", retryable=False)
-        try:
-            result = agent_intent.classify(
-                request,
-                SCHEMA_SET_REVISION,
-                expected_backend_identity=current_backend_identity,
-                scope=scope,
-            )
-        except ProviderTimeoutError:
-            return write_error(self, HTTPStatus.SERVICE_UNAVAILABLE, "agent_intent_provider_timeout", "The intent model is unavailable.", retryable=True)
-        except ProviderError:
-            return write_error(self, HTTPStatus.SERVICE_UNAVAILABLE, "agent_intent_provider_unavailable", "The intent model is unavailable.", retryable=True)
-        return write_json(self, HTTPStatus.OK, result)
-
-    def stream_agent_scenario_chat(self) -> None:
-        """Answer one conversation turn as a server-sent event stream.
-
-        The client replays the transcript it already shows, the model answers, and every visible answer
-        delta is forwarded as it arrives so the panel can render the answer while it is being written.
-        The stream ends with one validated plan event; nothing here writes a document or creates a run.
-
-        A request that cannot be validated, and a Bridge with no channel configured, are refused with an
-        ordinary JSON response *before* the stream starts, so a client can fall back to its local rules
-        without having to parse a half-open stream.
-        """
-        try:
-            scope = assistant_model_scope(self, required=True)
-        except ValueError as error:
-            return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_assistant_model_session", str(error), field_path="/headers/X-TileSim-Assistant-Session", retryable=False)
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > MAX_REQUEST_BYTES:
-                raise ValueError("Request body must be between 1 byte and 2.1 MB.")
-            request = json.loads(self.rfile.read(length), parse_constant=reject_nonfinite_json)
-            if not isinstance(request, dict):
-                raise ValueError("Request body must be a JSON object.")
-        except (ValueError, json.JSONDecodeError) as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_conversation",
-                str(error),
-                field_path="/messages",
-                retryable=False,
-            )
-        # The transcript and the panel values are validated one at a time so the reported field path
-        # names the field that actually failed, which is what a client uses to point at its own input.
-        try:
-            conversation = assistant_model.validate_conversation(request.get("messages"))
-        except ValueError as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_conversation",
-                str(error),
-                field_path="/messages",
-                retryable=False,
-            )
-        try:
-            panel_values = assistant_model.validate_panel_values(request.get("panel_values"))
-        except ValueError as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_conversation",
-                str(error),
-                field_path="/panel_values",
-                retryable=False,
-            )
-        try:
-            # Capture one immutable config before opening the SSE response.  The stream must not
-            # re-read a mutable session selection after another tab switches its model.
-            config = assistant_model.require_channel(scope)
-        except ProviderTimeoutError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_timeout",
-                "The assistant model channel did not answer within its configured timeout.",
-                retryable=True,
-            )
-        except ProviderError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_unavailable",
-                "The assistant model channel is unavailable.",
-                retryable=True,
-            )
-
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        add_contract_headers(self)
-        add_cors_headers(self)
-        self.end_headers()
-
-        try:
-            truncated = False
-            for event, data in assistant_model.stream_events(conversation, panel_values, config=config):
-                if event == "plan":
-                    # Stamped here for the same reason the one-shot route stamps it: a plan is a
-                    # contract-bound payload, and a client has to be able to tell which published
-                    # contract set judged the values it is being offered.
-                    data = {**data, "schema_set_revision": SCHEMA_SET_REVISION}
-                if event == "truncated":
-                    truncated = True
-                write_sse_event(self, event=event, data=data)
-            if not truncated:
-                write_sse_event(
-                    self,
-                    event="done",
-                    data={"schema_version": assistant_model.CHAT_SCHEMA_VERSION},
-                )
-        except ProviderTimeoutError:
-            write_sse_event(
-                self,
-                event="error",
-                data={
-                    "schema_version": assistant_model.CHAT_SCHEMA_VERSION,
-                    "code": "assistant_model_timeout",
-                    "message": "模型没有在限定时间内答完。",
-                    "retryable": True,
-                },
-            )
-        except ProviderError:
-            write_sse_event(
-                self,
-                event="error",
-                data={
-                    "schema_version": assistant_model.CHAT_SCHEMA_VERSION,
-                    "code": "assistant_model_unavailable",
-                    "message": "模型通道暂时不可用。",
-                    "retryable": True,
-                },
-            )
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            return
-
-    def stream_agent_result_analysis(self) -> None:
-        """Stream a read-only answer grounded in the current run's report projection."""
-
-        try:
-            scope = assistant_model_scope(self, required=True)
-        except ValueError as error:
-            return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_assistant_model_session", str(error), field_path="/headers/X-TileSim-Assistant-Session", retryable=False)
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > MAX_REQUEST_BYTES:
-                raise ValueError("Request body must be between 1 byte and 2.1 MB.")
-            request = json.loads(self.rfile.read(length), parse_constant=reject_nonfinite_json)
-            if not isinstance(request, dict):
-                raise ValueError("Request body must be a JSON object.")
-        except (ValueError, json.JSONDecodeError) as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_result_analysis_request",
-                str(error),
-                field_path="/messages",
-                retryable=False,
-            )
-        try:
-            conversation = assistant_model.validate_conversation(request.get("messages"))
-        except ValueError as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_result_analysis_request",
-                str(error),
-                field_path="/messages",
-                retryable=False,
-            )
-        try:
-            context = assistant_model.validate_result_analysis_context(request.get("context"))
-        except ValueError as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_result_analysis_request",
-                str(error),
-                field_path="/context",
-                retryable=False,
-            )
-        try:
-            config = assistant_model.require_channel(scope)
-        except ProviderTimeoutError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_timeout",
-                "The assistant model channel did not answer within its configured timeout.",
-                retryable=True,
-            )
-        except ProviderError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_unavailable",
-                "The assistant model channel is unavailable.",
-                retryable=True,
-            )
-
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        add_contract_headers(self)
-        add_cors_headers(self)
-        self.end_headers()
-
-        try:
-            truncated = False
-            for event, data in assistant_model.stream_result_analysis_events(conversation, context, config=config):
-                if event == "truncated":
-                    truncated = True
-                write_sse_event(self, event=event, data=data)
-            if not truncated:
-                write_sse_event(
-                    self,
-                    event="done",
-                    data={"schema_version": assistant_model.RESULT_ANALYSIS_CHAT_SCHEMA_VERSION},
-                )
-        except ProviderTimeoutError:
-            write_sse_event(
-                self,
-                event="error",
-                data={
-                    "schema_version": assistant_model.RESULT_ANALYSIS_CHAT_SCHEMA_VERSION,
-                    "code": "assistant_model_timeout",
-                    "message": "模型没有在限定时间内答完。",
-                    "retryable": True,
-                },
-            )
-        except ProviderError:
-            write_sse_event(
-                self,
-                event="error",
-                data={
-                    "schema_version": assistant_model.RESULT_ANALYSIS_CHAT_SCHEMA_VERSION,
-                    "code": "assistant_model_unavailable",
-                    "message": "模型通道暂时不可用。",
-                    "retryable": True,
-                },
-            )
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            return
-
-    def list_assistant_models(self) -> None:
-        """Read the model identities the configured assistant service publishes.
-
-        Read-only, and the read is made with the credential this process already holds, so the key
-        never leaves the backend and never reaches a browser.  The route is optional like the rest of
-        the channel: a Bridge with no channel configured, or one whose service refuses the read,
-        answers with an error, and a client that does not trust the reply simply keeps the identity it
-        already had.
-        """
-        try:
-            scope = assistant_model_scope(self, required=True)
-            catalogue = assistant_model.build_catalogue(scope=scope)
-        except ValueError as error:
-            return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_assistant_model_session", str(error), field_path="/headers/X-TileSim-Assistant-Session", retryable=False)
-        except ProviderTimeoutError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_timeout",
-                "The assistant model channel did not answer within its configured timeout.",
-                retryable=True,
-            )
-        except ProviderStructuredOutputError:
-            # The service answered, but not with a catalogue this Bridge can read.  Retrying the very
-            # same read would fail the very same way, so this one is deliberately not retryable.
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_catalogue_unreadable",
-                "The assistant model channel did not publish a readable model list.",
-                retryable=False,
-            )
-        except ProviderError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_unavailable",
-                "The assistant model channel is unavailable.",
-                retryable=True,
-            )
-        catalogue["schema_set_revision"] = SCHEMA_SET_REVISION
-        return write_json(self, HTTPStatus.OK, catalogue)
-
-    def select_agent_assistant_model(self) -> None:
-        """Make one model identity the identity this assistant session uses.
-
-        The switch takes effect for the next request in this session without restarting anything, and the reply says
-        plainly that it was **not persisted**, because the saved configuration belongs to the
-        launcher.  Nothing here writes a document and nothing here creates a run.
-        """
-        try:
-            scope = assistant_model_scope(self, required=True)
-        except ValueError as error:
-            return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_assistant_model_session", str(error), field_path="/headers/X-TileSim-Assistant-Session", retryable=False)
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > MAX_REQUEST_BYTES:
-                raise ValueError("Request body must be between 1 byte and 2.1 MB.")
-            request = json.loads(self.rfile.read(length), parse_constant=reject_nonfinite_json)
-            if not isinstance(request, dict):
-                raise ValueError("Request body must be a JSON object.")
-        except (ValueError, json.JSONDecodeError) as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_model_selection",
-                str(error),
-                field_path="/model",
-                retryable=False,
-            )
-        try:
-            selection = assistant_model.select_model(request.get("model"), scope=scope)
-        except ValueError as error:
-            return write_error(
-                self,
-                HTTPStatus.BAD_REQUEST,
-                "invalid_assistant_model_selection",
-                str(error),
-                field_path="/model",
-                retryable=False,
-            )
-        except ProviderTimeoutError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_timeout",
-                "The assistant model channel did not answer within its configured timeout.",
-                retryable=True,
-            )
-        except ProviderError:
-            return write_error(
-                self,
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "assistant_model_unavailable",
-                "The assistant model channel is unavailable.",
-                retryable=True,
-            )
-        selection["schema_set_revision"] = SCHEMA_SET_REVISION
-        return write_json(self, HTTPStatus.OK, selection)
 
     def preview_agent_run_intake(self) -> None:
         """Read-only Run Intake v2 preview.

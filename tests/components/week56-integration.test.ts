@@ -313,10 +313,10 @@ describe("Week 5 and Week 6 frontend integration", () => {
     expect(wrapper.text()).toContain("完整性能指标");
     expect(wrapper.text()).toContain("single_deterministic_run");
     expect(wrapper.text()).toContain("fixture-manifest#candidate-0");
-    expect(wrapper.text()).toContain("tilesim.candidate.s6_common_state.v1");
+    expect(wrapper.text()).toContain("网络候选方案公共状态 · v1");
     expect(wrapper.text()).toContain("unresolved_not_executed");
-    expect(wrapper.text()).toContain("Only S6 Fabric parameters are executed.");
-    expect(wrapper.text()).toContain("Fixture manifest passed strict S6 validation.");
+    expect(wrapper.text()).toContain("本方案仅执行网络参数。");
+    expect(wrapper.text()).toContain("示例清单已通过严格的网络配置校验。");
     expect(wrapper.text()).toContain("Fabric 与设计空间契约状态");
     expect(wrapper.text()).toContain("Pareto membership");
     expect(wrapper.text()).toContain("contract gap");

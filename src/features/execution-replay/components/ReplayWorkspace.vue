@@ -19,7 +19,6 @@ const props = defineProps<{
   selectedCollectiveStepId: string | null;
   selectedStageId: string | null;
   visibleLayers: ReplayLayerVisibility;
-  flowMotion?: boolean;
 }>();
 const emit = defineEmits<{
   "update:cursor": [cursorPs: string];
@@ -43,12 +42,12 @@ const selectedStep = computed(() => (mode.value === "network" ? null : props.sel
     <ReplayModeTabs v-model="mode" />
 
     <div
+      :key="mode"
       role="tabpanel"
       :aria-label="replayModeDefinitions.find((item) => item.key === mode)?.label"
       :class="mode === 'overview' ? 'replay-workspace__overview' : 'replay-workspace__mode'"
     >
       <ReplayTimeline
-        :key="mode"
         :document="document"
         :cursor-ps="cursorPs"
         :selected-event-id="selectedEventId"
@@ -82,7 +81,6 @@ const selectedStep = computed(() => (mode.value === "network" ? null : props.sel
         :selected-collective-step-id="selectedStep"
         :cursor-ps="cursorPs"
         :visible-layers="visibleLayers"
-        :flow-motion="flowMotion"
         :mode="mode"
         @select-route="emit('selectRoute', $event)"
       />
@@ -135,6 +133,33 @@ const selectedStep = computed(() => (mode.value === "network" ? null : props.sel
 <style scoped>
 .replay-workspace {
   min-width: 0;
+  container-type: inline-size;
+}
+.replay-workspace > [role="tabpanel"] {
+  animation: replay-switch var(--motion-panel) var(--ease-emphasized) backwards;
+}
+@keyframes replay-switch {
+  from {
+    transform: translateY(8px);
+  }
+}
+@container (min-width: 880px) {
+  .replay-workspace > [role="tabpanel"]:has(.replay-topology__canvas) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .replay-workspace > [role="tabpanel"]:has(.replay-topology__canvas) > .replay-topology {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    border-left: 1px solid var(--line);
+    border-top: 0;
+  }
+  .replay-workspace__more,
+  .replay-mode-empty--inset {
+    grid-column: 1/-1;
+  }
 }
 .replay-workspace__overview,
 .replay-workspace__mode {
@@ -156,10 +181,12 @@ const selectedStep = computed(() => (mode.value === "network" ? null : props.sel
 }
 .replay-participant-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
   gap: 8px;
 }
 .replay-participant-card {
+  overflow-wrap: anywhere;
+  min-width: 0;
   padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
@@ -170,6 +197,12 @@ const selectedStep = computed(() => (mode.value === "network" ? null : props.sel
   justify-content: space-between;
   gap: 8px;
   color: var(--ink);
+}
+.replay-participant-card header strong {
+  min-width: 0;
+}
+.replay-participant-card header span {
+  flex-shrink: 0;
 }
 .replay-participant-card header span,
 .replay-participant-card dt {

@@ -38,11 +38,13 @@ Use the actual field value or explain its absence. A partial report can accompan
 
 Every reported metric in a single-run reply goes in this three-column table. Keep the Source column and copy the field names below for the common metrics you report.
 
-| Metric                            |      Result | Source                                      |
-| --------------------------------- | ----------: | ------------------------------------------- |
-| Completed requests (requests)     |   `<count>` | `runtime-summary.complete_events`           |
-| End-to-end simulated latency (µs) | `<latency>` | `reports.run.summary.end_to_end_latency_us` |
-| Network records (records)         |   `<count>` | `reports.run.summary.fabric_record_count`   |
+| Metric                            |      Result | Source                                                        |
+| --------------------------------- | ----------: | ------------------------------------------------------------- |
+| Completed requests (requests)     |   `<count>` | `runtime-summary.complete_events`                             |
+| End-to-end simulated latency (µs) | `<latency>` | `reports.run.summary.end_to_end_latency_us`                   |
+| Network records (records)         |   `<count>` | `reports.run.summary.fabric_record_count`                     |
+| Throughput (requests/s)           |    `<rate>` | `metrics.summary.throughput_requests_per_second`              |
+| Tail attribution (ps and share)   |   `<score>` | `tail-cause-chain.attribution_ranking[].score_ps` and `share` |
 
 Preserve verified zeros. For partial or failed runs, provide the observed reason and omit unsupported metrics or mark them unavailable. If replay was requested, report the actual saved path, size in bytes and SHA-256 verification outcome. If missing or unverified, explain why.
 

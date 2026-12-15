@@ -256,9 +256,9 @@ describe("F9 evidence Agent presentation", () => {
     expect(wrapper.text()).toContain("exact_terminal_replay");
     expect(wrapper.text()).toContain("terminal_result_not_retained");
     expect(wrapper.text()).toContain("forbidden");
-    expect(wrapper.text()).toContain("S3 · S4 · S5");
-    expect(wrapper.text()).toContain("S7");
-    expect(wrapper.text()).toContain("S8 · S9");
+    expect(wrapper.text()).toContain("内存、设备与集合通信");
+    expect(wrapper.text()).toContain("统一仿真执行");
+    expect(wrapper.text()).toContain("校准、验证与归因输出");
     expect(wrapper.text()).toContain("exact_terminal_replay_from_redacted_record");
     expect(wrapper.findAll(".evidence-agent-retention-list li")).toHaveLength(7);
     expect(wrapper.findAll(".evidence-agent-retention-list li").every((item) => item.text().includes("禁止留存"))).toBe(

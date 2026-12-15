@@ -36,6 +36,7 @@ async function createPage() {
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(base + "/skill");
+  await page.getByRole("button", { name: "立即注册", exact: true }).click();
   await page.locator("#account-name").fill("qa-" + randomUUID());
   await page.locator("#account-password").fill(randomUUID());
   await page.getByRole("button", { name: "注册并登录" }).click();
@@ -134,6 +135,16 @@ try {
   const run = (await cli.command(create)).run_id;
   assert(run);
   assert.equal((await cli.command("run wait --run-id " + run + " --timeout 45")).status, "completed");
+  const recent = await cli.command("run list --status completed --limit 1");
+  assert.deepEqual(
+    recent.runs.map((item) => item.run_id),
+    [run],
+  );
+  const summary = await cli.command("run summary --run-id " + run);
+  assert.equal(summary.run_id, run);
+  assert.equal(summary.report.complete_events, 3);
+  assert.equal(summary.report.fabric_record_count, 1164);
+  assert.equal(summary.evidence["runtime-summary"].state, "verified");
   await cli.command("report list --run-id " + run);
   await cli.command("replay read --run-id " + run + " --output replay.json");
   console.log("Agent simulation, report and replay OK", (await readFile(path.join(dir, "replay.json"))).length);

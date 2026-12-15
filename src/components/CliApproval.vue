@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { accountApi, httpTrial } from "../stores/auth";
+import { accountApi, cliPairingFlag, httpTrial } from "../stores/auth";
 
 const origin = location.origin;
 const username = window.tilesimAccount?.username;
 const route = useRoute();
 const router = useRouter();
-const command =
-  "node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url " +
-  origin +
-  (httpTrial ? " --http-trial" : "") +
-  " auth login";
+const command = ["node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url", origin, cliPairingFlag, "auth login"]
+  .filter(Boolean)
+  .join(" ");
 const agent = ref(false);
 const challenge = ref("");
 const manage = ref(false);

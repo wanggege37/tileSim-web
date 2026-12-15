@@ -11,6 +11,12 @@ export const httpTrial =
   globalThis.location?.protocol === "http:" &&
   document.querySelector<HTMLMetaElement>('meta[name="tilesim-http-trial"]')?.content === location.origin;
 
+export const cliPairingFlag = httpTrial
+  ? location.hostname === "127.0.0.1"
+    ? "--local-personal"
+    : "--http-trial"
+  : "";
+
 // Private HTTP origins lack randomUUID, but still provide secure random bytes.
 function trialUUID(): ReturnType<Crypto["randomUUID"]> {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -42,8 +48,9 @@ export function accountChanged() {
   try {
     localStorage.setItem(channel, crypto.randomUUID());
   } finally {
-    const pairing = !window.tilesimAccount && /^#agent=[a-f0-9]{64}$/.test(location.hash) ? location.hash : "";
-    window.location.replace(window.location.pathname === "/skill" ? "/skill" + pairing : "/");
+    // Preserve the original report, experiment or CLI pairing link after sign-in.
+    if (window.tilesimAccount) window.location.replace("/");
+    else window.location.reload();
   }
 }
 

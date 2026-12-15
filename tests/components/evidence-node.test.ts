@@ -54,7 +54,7 @@ describe("evidence node presentation", () => {
     expect(wrapper.find(".run-bound-node-summary").text()).toContain("网络阶段");
     expect(wrapper.findAll(".run-bound-node-content > code")).toHaveLength(0);
     expect(wrapper.find(".run-bound-technical-details").attributes("open")).toBeUndefined();
-    expect(wrapper.find(".run-bound-technical-details").text()).toContain("S6");
+    expect(wrapper.find(".run-bound-technical-details").text()).not.toContain("S6");
     expect(wrapper.find(".run-bound-technical-details").text()).toContain(node.entityIds[0]);
     expect(wrapper.find("a").attributes("data-source")).toBe(node.references[0].sourcePath);
     setLocale("en-US");
@@ -98,10 +98,7 @@ describe("evidence node presentation", () => {
     expect(wrapper.findAll(".run-bound-node-content > code")).toHaveLength(0);
     expect(wrapper.findAll(".run-bound-node-content > .run-bound-reference-list a")).toHaveLength(0);
     expect(wrapper.find(".run-bound-technical-details").exists()).toBe(true);
-    expect(wrapper.findAll(".run-bound-technical-section code").map((entry) => entry.text())).toEqual([
-      "S9",
-      ...node.entityIds,
-    ]);
+    expect(wrapper.findAll(".run-bound-technical-section code").map((entry) => entry.text())).toEqual(node.entityIds);
     expect(wrapper.findAll("a").map((entry) => entry.attributes("data-source"))).toEqual(
       node.references.map((entry) => entry.sourcePath),
     );

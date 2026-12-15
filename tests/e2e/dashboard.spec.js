@@ -37,78 +37,6 @@ const agentOrchestrationCatalog = JSON.parse(
   ),
 );
 
-// These routes are deliberately test-only synthetic model fixtures. They keep
-// the browser contract tests deterministic without making the application
-// pretend that a real Provider is configured.
-async function installSyntheticAgentModel(page, { drift = false } = {}) {
-  await page.route("**/api/agent/assistant-model", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        protocol: "tilesim.assistant_model.v1",
-        configured: true,
-        provider: { model_id: "fixture-synthetic-model" },
-        provenance: "synthetic_trace",
-      }),
-    }),
-  );
-  await page.route("**/api/agent/assistant-model-catalogue", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        protocol: "tilesim.assistant_model.v1",
-        selected_model: "fixture-synthetic-model",
-        models: ["fixture-synthetic-model"],
-        provenance: "synthetic_trace",
-      }),
-    }),
-  );
-  await page.route("**/api/agent/scenario-chat", (route) => {
-    const instruction = route.request().postDataJSON()?.messages?.at(-1)?.content || "";
-    const plan = drift
-      ? {
-          schema_version: "tilesim.bridge.assistant_model_plan.v1",
-          protocol: "tilesim.assistant_model.v1",
-          applied: false,
-          executed: false,
-          answer_state: "settings",
-          title: "合成校验方案",
-          rationale: "仅用于浏览器契约测试。",
-          settings: [{ key: "s1.runtime.max_batch_size", value: "2", why: "合成测试值。" }],
-          dropped: [],
-          provenance: "synthetic_trace",
-        }
-      : instruction.includes("说明当前页面")
-        ? null
-        : {
-            schema_version: "tilesim.bridge.assistant_model_plan.v1",
-            protocol: "tilesim.assistant_model.v1",
-            applied: false,
-            executed: false,
-            answer_state: "settings",
-            title: "仅调整运行参数",
-            rationale: "仅用于浏览器契约测试。",
-            settings: [
-              { key: "max_batch_size", value: "8", why: "合成测试值。" },
-              { key: "scale_out_bandwidth_gbps", value: "100", why: "合成测试值。" },
-            ],
-            dropped: [],
-            provenance: "synthetic_trace",
-          };
-    const frames = [
-      `event: prose\ndata: ${JSON.stringify({
-        schema_version: "tilesim.bridge.assistant_model_chat.v1",
-        text: "合成测试模型响应。",
-      })}`,
-      ...(plan ? [`event: plan\ndata: ${JSON.stringify(plan)}`] : []),
-      "event: done\ndata: {}",
-    ];
-    return route.fulfill({ status: 200, contentType: "text/event-stream", body: `${frames.join("\n\n")}\n\n` });
-  });
-}
-
 function createAgentOrchestrationCapabilitySnapshot() {
   return {
     schema_identity: "tilesim.bridge.agent_orchestration_capability_snapshot.v1",
@@ -143,233 +71,6 @@ function createAgentOrchestrationCapabilitySnapshot() {
     },
   };
 }
-
-test("Phase 1 Agent copilot drafts only the eight-field subset without writing application state", async ({ page }) => {
-  const fixture = fixtureCase("synthetic-s1-s6-complete");
-  const visualOutput = path.resolve("runtime/visual-review/phase1-agent-copilot");
-  await mkdir(visualOutput, { recursive: true });
-  const prohibitedRequests = [];
-  let capabilityRequests = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.pathname === "/api/agent/orchestration-capabilities") capabilityRequests += 1;
-    if (
-      (url.pathname === "/api/runs" && request.method() === "POST") ||
-      url.pathname.includes("/agent/evidence-analyses")
-    ) {
-      prohibitedRequests.push(`${request.method()} ${url.pathname}`);
-    }
-  });
-  const failures = await openFixture(page, fixture, "experiment");
-  await installSyntheticAgentModel(page);
-  const batchInput = page.locator('.field[data-field-id="s1.runtime.max_batch_size"] input');
-  await batchInput.fill("4");
-
-  await page.getByRole("button", { name: "打开 TileSim 助手", exact: true }).click();
-  const panel = page.locator("#tilesim-agent-copilot");
-  await expect(panel).toBeVisible();
-  await panel.getByRole("textbox", { name: "描述要理解或调整的内容" }).fill("说明当前页面能做什么");
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(panel).toContainText("这里可以核对当前实验参数");
-  expect(capabilityRequests).toBe(0);
-
-  const resizeHandle = panel.getByRole("separator", { name: "调整助手侧栏宽度" });
-  await resizeHandle.focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(resizeHandle).toHaveAttribute("aria-valuenow", "436");
-  await page.setViewportSize({ width: 1920, height: 900 });
-  await panel.getByRole("button", { name: "展开", exact: true }).click();
-  await expect(panel).toHaveAttribute("data-state", "expanded");
-  const dockedBounds = await page.locator(".app-main").evaluate((main) => ({
-    mainRight: main.getBoundingClientRect().right,
-    panelLeft: document.querySelector("#tilesim-agent-copilot").getBoundingClientRect().left,
-  }));
-  expect(dockedBounds.mainRight).toBeLessThanOrEqual(dockedBounds.panelLeft + 1);
-  await panel.press("Escape");
-  await expect(panel).toHaveAttribute("data-state", "open");
-  await panel.getByRole("button", { name: "收起", exact: true }).click();
-  await expect(panel).toHaveAttribute("data-state", "collapsed");
-  await panel.getByRole("button", { name: "展开 TileSim 助手", exact: true }).click();
-  await expect(panel).toHaveAttribute("data-state", "open");
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  // The input asks for the sentence alone: there is no mode to pick first, so a
-  // request the frozen eight-field compiler understands simply goes to it.
-  await expect(panel.getByRole("radio")).toHaveCount(0);
-  await panel
-    .getByRole("textbox", { name: "描述要理解或调整的内容" })
-    .fill("把最大 batch 调整为 8，把横向扩展网络带宽改为 100 Gbps per-link");
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-
-  await expect(panel).toContainText("这是当前页面校验后的输入草案；尚未写入，也不会创建运行。");
-  // The current model-backed path validates against the published page
-  // catalogue directly; the legacy orchestration capability probe is not
-  // required for this synthetic browser contract.
-  expect(capabilityRequests).toBe(0);
-  await expect(panel).toContainText("4 → 8");
-  await expect(panel).toContainText("200 → 100");
-  const draftDetails = panel.locator('.agent-block[data-block-type="parameter_edits"] details').first();
-  await expect(draftDetails).not.toHaveAttribute("open", "");
-  await expect(draftDetails.locator("pre").first()).not.toBeVisible();
-  await draftDetails.locator("summary").click();
-  await expect(draftDetails.locator("pre").first()).toBeVisible();
-  await expect(draftDetails.locator("pre").first()).toContainText('"max_batch_size": 8');
-  await page.screenshot({ path: path.join(visualOutput, "draft-1440-light.png"), fullPage: true });
-
-  await batchInput.fill("6");
-  await expect(panel).toContainText("现有内容使用旧上下文");
-  const originalUrl = new URL(page.url());
-  await page.locator(".nav-link").first().click();
-  await expect(page).toHaveURL(/\/overview\?run=run-fixture-f1/);
-  await expect(panel).toContainText("现有内容使用旧上下文");
-  await page.getByRole("button", { name: "新建实验", exact: true }).click();
-  await expect(page).toHaveURL(/\/experiment\?run=run-fixture-f1/);
-  await expect(batchInput).toHaveValue("6");
-  expect(new URL(page.url()).searchParams.get("run")).toBe(originalUrl.searchParams.get("run"));
-
-  await panel.getByRole("textbox", { name: "描述要理解或调整的内容" }).fill("把带宽改为 100");
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(panel).toContainText("推荐方案");
-
-  await panel.getByRole("textbox", { name: "描述要理解或调整的内容" }).fill("把 TP 改成 8");
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(panel).toContainText("推荐方案");
-
-  await panel.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(panel).toHaveAttribute("data-state", "closed");
-  await page.getByRole("button", { name: "切换到深色模式", exact: true }).click();
-  await page.getByRole("button", { name: "打开 TileSim 助手", exact: true }).click();
-  await expect(panel).toHaveAttribute("data-state", "open");
-  await expect(panel).toHaveCSS("background-color", "rgb(25, 26, 28)");
-  for (const width of [1100, 1440, 1920]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expectNoUnexpectedTextOverflow(page);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if (width !== 1440) {
-      await page.screenshot({ path: path.join(visualOutput, `unsupported-${width}-dark.png`), fullPage: true });
-    }
-  }
-  await page.setViewportSize({ width: 720, height: 900 });
-  await page.evaluate(() => {
-    document.documentElement.style.zoom = "2";
-  });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(720);
-  await page.evaluate(() => {
-    document.documentElement.style.zoom = "";
-  });
-  expect(
-    await panel.evaluate((element) =>
-      Math.max(...getComputedStyle(element).transitionDuration.split(",").map(parseFloat)),
-    ),
-  ).toBeLessThanOrEqual(0.001);
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations.filter((item) => ["serious", "critical"].includes(item.impact))).toEqual([]);
-
-  const composer = panel.getByRole("textbox", { name: "描述要理解或调整的内容" });
-  await composer.fill("保留这段尚未提交的中文输入");
-  await panel.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(page.getByRole("button", { name: "打开 TileSim 助手", exact: true })).toBeFocused();
-  await page.getByRole("button", { name: "打开 TileSim 助手", exact: true }).click();
-  await expect(composer).toHaveValue("保留这段尚未提交的中文输入");
-
-  // The extended TP request no longer asks the frozen eight-field capability
-  // snapshot to declare a page-editable structured field unsupported.
-  expect(capabilityRequests).toBe(0);
-  expect(prohibitedRequests).toEqual([]);
-  expect(failures).toEqual([]);
-});
-
-test("Agent routes a named full-surface configuration request to a reviewable model plan", async ({ page }) => {
-  const fixture = fixtureCase("synthetic-s1-s6-complete");
-  const failures = await openFixture(page, fixture, "experiment");
-  const modelRequests = [];
-  const runWrites = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/runs" && request.method() === "POST") runWrites.push(request.url());
-  });
-  await page.route("**/api/agent/assistant-model", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        protocol: "tilesim.assistant_model.v1",
-        configured: true,
-        provider: { model_id: "fixture-model" },
-      }),
-    }),
-  );
-  await page.route("**/api/agent/scenario-chat", (route) => {
-    modelRequests.push(route.request().postDataJSON());
-    const plan = {
-      schema_version: "tilesim.bridge.assistant_model_plan.v1",
-      protocol: "tilesim.assistant_model.v1",
-      applied: false,
-      executed: false,
-      answer_state: "settings",
-      title: "仅调整运行参数",
-      rationale: "保留设备和拓扑，调整四个现有旋钮。",
-      settings: [
-        { key: "max_batch_size", value: "64", why: "扩大批次。" },
-        { key: "max_active_requests", value: "512", why: "增加活动请求上限。" },
-        { key: "kv_capacity_tokens", value: "262144", why: "提高逻辑 KV 准入容量。" },
-        { key: "batch_scheduler", value: "fabric_backpressure_aware", why: "感知互联背压。" },
-      ],
-      dropped: [],
-    };
-    return route.fulfill({
-      status: 200,
-      contentType: "text/event-stream",
-      body: `event: prose\ndata: ${JSON.stringify({ schema_version: "tilesim.bridge.assistant_model_chat.v1", text: "仅调整当前四项。" })}\n\nevent: plan\ndata: ${JSON.stringify(plan)}\n\nevent: done\ndata: {}\n\n`,
-    });
-  });
-
-  await page.getByRole("button", { name: "打开 TileSim 助手", exact: true }).click();
-  const panel = page.locator("#tilesim-agent-copilot");
-  const instruction =
-    "只调整当前页面已有且可编辑的运行参数：batch size、最大活动请求数、KV 容量和调度策略。不要修改设备数量、TP degree、topology/links 或 topology/domains。请生成完整且可直接应用的方案。";
-  await panel.getByRole("textbox", { name: "描述要理解或调整的内容" }).fill(instruction);
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(panel.getByText("仅调整运行参数", { exact: true })).toBeVisible();
-  await expect(panel.locator('[data-block-type="parameter_edits"] .agent-block__diff-list li')).toHaveCount(4);
-  await expect(panel.getByRole("button", { name: /应用(?: JSON 草案到输入|到面板)/ })).toBeVisible();
-  expect(modelRequests).toHaveLength(1);
-  expect(modelRequests[0].messages.at(-1).content).toBe(instruction);
-  expect(runWrites).toEqual([]);
-
-  await panel.getByRole("button", { name: /应用(?: JSON 草案到输入|到面板)/ }).click();
-  await expect(panel).toContainText("已写入 4 项参数，没有创建运行。");
-  await expect(page.locator('.field[data-field-id="s1.runtime.max_batch_size"] input')).toHaveValue("64");
-  await expect(page.locator('.field[data-field-id="s1.runtime.max_active_requests"] input')).toHaveValue("512");
-  expect(runWrites).toEqual([]);
-  expect(failures).toEqual([]);
-});
-
-test("Agent copilot fails closed when a synthetic model returns an unknown field", async ({ page }) => {
-  const fixture = fixtureCase("synthetic-s1-s6-complete");
-  const driftedSnapshot = createAgentOrchestrationCapabilitySnapshot();
-  const writes = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (
-      (url.pathname === "/api/runs" && request.method() === "POST") ||
-      url.pathname.includes("/agent/evidence-analyses")
-    ) {
-      writes.push(`${request.method()} ${url.pathname}`);
-    }
-  });
-  const failures = await openFixture(page, fixture, "experiment", {
-    agentOrchestrationSnapshot: driftedSnapshot,
-  });
-  await installSyntheticAgentModel(page, { drift: true });
-  await page.getByRole("button", { name: "打开 TileSim 助手", exact: true }).click();
-  const panel = page.locator("#tilesim-agent-copilot");
-  await panel.getByRole("textbox", { name: "描述要理解或调整的内容" }).fill("把消息大小倍率改为 2");
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(panel).toContainText("模型没有返回当前目录可验证的完整方案");
-  await expect(panel.locator('[data-block-type="parameter_edits"]')).toHaveCount(0);
-  expect(writes).toEqual([]);
-  expect(failures).toEqual([]);
-});
 
 test("request evidence rows preserve parallel resources and exact binding details", async ({ page }) => {
   const fixture = fixtureCase("synthetic-s1-s6-complete");
@@ -869,9 +570,7 @@ test("fabric review preserves readable evidence across desktop widths and appear
       await expect(page.locator("#communication .analysis-visualization-stack")).toHaveCount(0);
       if (phase === "after") await page.screenshot({ path: path.join(output, `priority-${width}-${appearance}.png`) });
       await page.locator(".fabric-visualization-disclosure > summary").click();
-      await expect(page.locator("#communication .analysis-visualization-stack .execution-chart svg")).toHaveCount(2, {
-        timeout: 15_000,
-      });
+      await expectCommunicationCharts(page);
       if (phase)
         await page.screenshot({ path: path.join(output, `fabric-${width}-${appearance}.png`), fullPage: true });
       if (phase !== "before") {
@@ -1980,7 +1679,7 @@ test("runtime evidence fixture stays lazy, paged, run-bound, and deep-linkable",
   });
   const failures = await openFixture(page, fixture, "execution");
   const panel = page.getByRole("region", { name: "后端运行期证据" });
-  await expect(panel.getByText("tilesim.s1_runtime_event_trace.v1")).toBeVisible();
+  await expect(panel.getByText("运行期事件 · v1")).toBeVisible();
   expect(evidenceReads).toBe(0);
   await panel.getByRole("button", { name: "按需读取" }).click();
   await expect(panel.locator("tbody tr")).toHaveCount(25);
@@ -2291,8 +1990,8 @@ test("F9B read-only Agent exposes formal provider unavailability without mock cl
   await expect(page.locator(".evidence-agent-contract-grid")).toContainText("terminal_result_not_retained");
   await expect(page.locator(".evidence-agent-contract-grid")).toContainText("forbidden");
   await expect(page.locator(".evidence-agent-contract-grid")).toContainText("verified_snapshot_read");
-  await expect(page.locator(".evidence-agent-contract-grid")).toContainText("S3 · S4 · S5");
-  await expect(page.locator(".evidence-agent-contract-grid")).toContainText("S8 · S9");
+  await expect(page.locator(".evidence-agent-contract-grid")).toContainText("内存、设备与集合通信");
+  await expect(page.locator(".evidence-agent-contract-grid")).toContainText("校准、验证与归因输出");
   await expect(page.locator(".evidence-agent-retention-list li")).toHaveCount(7);
   await expect(page.locator(".evidence-agent-retention-list li")).toHaveText([
     /用户问题.*禁止留存/,
@@ -2882,7 +2581,7 @@ test("Week 6 design space exposes complete candidate evidence without desktop ov
   await expect(page.locator(".candidate-detail > summary")).toBeFocused();
   await expect(page.locator(".candidate-detail").first()).toContainText("fixture-manifest#candidate-0");
   await expect(page.locator(".candidate-detail").first()).toContainText("single_deterministic_run");
-  await expect(page.locator(".candidate-attribution")).toContainText("Only S6 Fabric parameters are executed.");
+  await expect(page.locator(".candidate-attribution")).toContainText("本方案仅执行网络参数。");
   await expect(page.getByRole("heading", { name: "Fabric 与设计空间契约状态" })).toBeVisible();
   await expect(page.locator(".f7-capability-grid")).toContainText("Pareto membership");
   await expect(page.locator(".f7-capability-grid")).toContainText("contract gap");
@@ -2978,6 +2677,16 @@ test("F7 formal contract exposes Pareto, artifact-record, knob, and topology evi
   expect(browserFailures).toEqual([]);
 });
 
+async function expectCommunicationCharts(page) {
+  const charts = page.locator("#communication .analysis-visualization-stack .execution-chart");
+  await expect(charts).toHaveCount(2);
+  // Each chart starts its entrance animation when it first enters the viewport.
+  for (const chart of await charts.all()) {
+    await chart.scrollIntoViewIfNeeded();
+    await expect(chart.locator("svg")).toBeVisible();
+  }
+}
+
 test("F7 communication section preserves backend order and exact metrics evidence", async ({ page }) => {
   const fixture = fixtureCase("synthetic-s1-s6-complete");
   addWeek8Contracts(fixture, "req-0");
@@ -2988,7 +2697,7 @@ test("F7 communication section preserves backend order and exact metrics evidenc
   await page.keyboard.press("Enter");
   const charts = page.locator("#communication .analysis-visualization-stack");
   await expect(charts.locator(".visualization-panel")).toHaveCount(2);
-  await expect(charts.locator(".execution-chart svg")).toHaveCount(2);
+  await expectCommunicationCharts(page);
   await expect(charts.locator(".visualization-reading-protocol")).toHaveCount(0);
   await expect(charts.locator(".visualization-title-line .inline-help")).toHaveCount(2);
   await expect(page.locator(".fabric-contract-strip")).not.toHaveAttribute("open", "");
@@ -3099,7 +2808,7 @@ test("F8 experiment builder binds schema options, request preview, and exact err
   await expect(page.locator(".experiment-schema-panel")).toBeVisible();
   await expect(page.locator(".experiment-schema-panel")).toContainText("实验编排契约");
   await expect(page.locator(".experiment-schema-panel")).toContainText("supported");
-  await expect(page.locator(".experiment-schema-panel")).toContainText("S3=not_exposed");
+  await expect(page.locator(".experiment-schema-panel")).toContainText("内存资源 · 暂未开放参数");
   await expect(page.locator("[data-field-path]")).toHaveCount(9);
   await expect(page.locator(".schema-control-group .field-help code")).toHaveCount(0);
 
@@ -3398,7 +3107,8 @@ test("Trace package mode exposes inspected provenance without promoting syntheti
   await expect(panel).toContainText("tilesim-trace-fixture");
   await expect(panel).toContainText("experiment-trace-fixture");
   await expect(panel).toContainText("physical-synthetic-package");
-  await expect(panel).toContainText("s1_runtime");
+  await expect(panel).toContainText("推理调度");
+  await expect(panel).not.toContainText(/\bs\d(?:\b|_)/i);
   await expect(panel).toContainText("synthetic_trace");
   await expect(panel).toContainText("uncalibrated");
   await expect(panel).toContainText("exploratory");
@@ -3426,7 +3136,8 @@ test("Trace package mode exposes inspected provenance without promoting syntheti
   await expectNoUnexpectedTextOverflow(page);
 
   await page.locator("button.run-submit").click();
-  await expect(page.getByRole("heading", { name: "运行摘要", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/overview?run=" + runId);
+  await expect(page.locator(".overview-lead h2")).toHaveText("Trace package E2E");
   expect(submittedRequests).toHaveLength(1);
   expect(submittedRequests[0].request.trace_package_id).toBe("synthetic-package");
   expect(submittedRequests[0].request).not.toHaveProperty("overrides");
@@ -3798,23 +3509,6 @@ test("run interpretation report stays bounded and preserves evidence identity", 
   expect(browserFailures).toEqual([]);
 });
 
-test("assistant proposes the result report as a confirmation action", async ({ page }) => {
-  const fixture = fixtureCase("synthetic-s1-s6-complete");
-  const browserFailures = await openFixture(page, fixture);
-  await page.getByRole("button", { name: "打开 TileSim 助手", exact: true }).click();
-  const panel = page.locator("#tilesim-agent-copilot");
-  await panel.getByRole("textbox", { name: "描述要理解或调整的内容" }).fill("请生成结果解读报告");
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-  const action = panel.locator('[data-block-type="report_action"]');
-  await expect(action).toContainText("需要你确认后才会生成并下载文件");
-  const downloadPromise = page.waitForEvent("download");
-  await action.getByRole("button", { name: "生成结果解读报告", exact: true }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("synthetic-s1-s6-complete-run-interpretation-report.html");
-  await expect(action).toContainText("已确认");
-  expect(browserFailures).toEqual([]);
-});
-
 test("unknown schema fails closed to the complete raw report", async ({ page }, testInfo) => {
   const fixture = fixtureCase("unknown-run-schema");
   const browserFailures = await openFixture(page, fixture);
@@ -4098,71 +3792,4 @@ test("an exploration bound to an old context revision stays read-only", async ({
   await expect(page.locator(".app-shell")).toHaveAttribute("data-exploration-context-expired", "true");
   await expect(page.locator("fieldset.experiment-page-lock")).toHaveAttribute("disabled", "");
   await expect(page.locator("#tilesim-agent-copilot")).toContainText("页面上下文已过期，页面仍保持锁定");
-});
-
-test("overview exploration preflight without a bound context does not create a session", async ({ page }) => {
-  test.setTimeout(90000);
-  const fixture = fixtureCase("synthetic-s1-s6-complete");
-  let explorationCreates = 0;
-  await openFixture(page, fixture, "overview");
-  await page.evaluate(() => localStorage.removeItem("tilesim-web.dashboard-state.v2"));
-  await page.goto("/overview", { waitUntil: "domcontentloaded" });
-  await page.route("**/api/agent/intent", async (route) => {
-    const request = route.request().postDataJSON();
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      headers: {
-        "X-TileSim-API-Version": "tilesim.bridge.api.v1",
-        "X-TileSim-Schema-Set-Revision": request.schema_set_revision,
-      },
-      body: JSON.stringify({
-        schema_identity: "tilesim.agent_intent.response.v1",
-        contract_revision: "2026-10-28.agent-intent.v1",
-        schema_set_revision: request.schema_set_revision,
-        protocol: "tilesim.agent_intent.v1",
-        session_id: request.session_id,
-        user_goal: request.user_goal,
-        intent: "explore_experiment",
-        exploration_objective: { metric_path: "/metrics/latency_us", direction: "minimize" },
-        requested_rounds: null,
-        current_page_id: request.current_page.page_id,
-        current_context_revision: request.current_page.context_revision,
-        run_id: request.run_id,
-        run_context_revision: request.run_context_revision,
-        backend_identity: request.backend_identity,
-        input_snapshot_digest: request.input_snapshot_digest,
-        candidate_pages: [
-          {
-            page_id: "experiment",
-            route_name: "experiment",
-            required_capabilities: ["experiment", "configuration"],
-            reason: "需要实验配置页参数目录",
-          },
-        ],
-        required_capabilities: ["experiment", "configuration"],
-        risk_level: "medium",
-        requires_user_confirmation: true,
-        suggested_steps: [{ kind: "navigate", description: "打开实验配置页", page_id: "experiment" }],
-        clarification_questions: [],
-      }),
-    });
-  });
-  await page.route("**/api/agent/explorations**", async (route) => {
-    if (route.request().method() === "POST") {
-      explorationCreates += 1;
-      return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
-    }
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sessions: [] }) });
-  });
-  await page.getByRole("button", { name: "打开 TileSim 助手", exact: true }).click();
-  const panel = page.locator("#tilesim-agent-copilot");
-  // The fixture publishes Bridge identity asynchronously after the first
-  // overview projection; submit only after that bootstrap turn has settled.
-  await page.waitForTimeout(1500);
-  await panel.locator("textarea").fill("自动探索更低延迟");
-  await panel.getByRole("button", { name: "提交", exact: true }).click();
-  await expect(panel).toContainText("当前页面上下文尚未完成校验；没有执行任何操作。");
-  expect(explorationCreates).toBe(0);
-  await expect(page).toHaveURL(/\/overview/);
 });

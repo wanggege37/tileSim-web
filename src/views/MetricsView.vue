@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../lib/subsystem-labels";
 import { ArrowRight, ChevronDown, Network, Target, TimerReset } from "@lucide/vue";
 import { computed, defineAsyncComponent } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -15,6 +16,7 @@ import type { LosslessInteger, RequestMetric, SourcedValue } from "../contracts/
 import { useI18n } from "../i18n";
 import ArtifactEvidenceLink from "../components/ArtifactEvidenceLink.vue";
 import { RequestEvidenceAction } from "../features/run-bound-evidence";
+import { requestSelection, useAssistantSelection } from "../features/agent-copilot-shell";
 import {
   buildDeviceActivityVisualization,
   buildRequestLatencyVisualization,
@@ -34,6 +36,15 @@ const sectionQuery = computed(() => ({ ...route?.query, run: route?.query.run ??
 const showCommunication = computed(() => isCommunicationHash(route?.hash));
 const { t } = useI18n();
 const evidenceSelection = useEvidenceSelectionStore();
+useAssistantSelection(() => {
+  if (showCommunication.value) return;
+  return requestSelection(
+    "metrics",
+    state.runId,
+    state.bundle.metrics?.request_metrics,
+    evidenceSelection.requestForRun(state.runId),
+  );
+});
 const requestLatencyVisualization = computed(() => buildRequestLatencyVisualization(state.bundle.metrics));
 const deviceActivityVisualization = computed(() => buildDeviceActivityVisualization(state.bundle.metrics));
 const metricsTraceProvenance = computed(() => {
@@ -139,7 +150,7 @@ function requestProfileSelection(request: RequestMetric, field: keyof RequestMet
 }
 
 function provenanceLabel(value: unknown) {
-  return typeof value === "string" && value ? statusLabel(value) : statusLabel("unknown");
+  return typeof value === "string" && value ? statusLabel(reportLabel(value)) : statusLabel("unknown");
 }
 
 const deviceMetrics = computed(() => state.bundle.metrics?.system_summary?.device_metrics || []);
@@ -302,7 +313,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
     action-label="新建实验"
     action-to="/experiment"
   />
-  <div v-else class="view-stack">
+  <div v-else class="view-stack metrics-view">
     <section class="analysis-page-intro" data-help-anchor="metrics-heading">
       <div>
         <p class="section-kicker">{{ t("性能诊断") }}</p>
@@ -378,7 +389,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
         <h2>{{ t("请求延迟分布") }}</h2>
         <ChevronDown :size="17" />
       </summary>
-      <ExecutionVisualizationPanel :visualization="requestLatencyVisualization" />
+      <ExecutionVisualizationPanel :visualization="requestLatencyVisualization" @row-selected="selectEvidenceRequest" />
     </details>
 
     <article class="panel" data-help-anchor="metrics-requests">
@@ -499,7 +510,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
       </dl>
     </details>
 
-    <details class="panel metrics-diagnostics metrics-detail-disclosure" data-help-anchor="metrics-waits">
+    <details class="panel metrics-diagnostics" data-help-anchor="metrics-waits">
       <summary class="panel-header">
         <div>
           <p class="section-kicker">{{ t("请求级等待与归因") }}</p>
@@ -511,6 +522,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
             />
           </h2>
         </div>
+        <ChevronDown :size="17" aria-hidden="true" />
       </summary>
       <div class="table-wrap">
         <table>
@@ -593,7 +605,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
 
     <details
       v-if="deviceMetrics.length || pdDisaggregation || hasFabricEvidence || resourceConvergence"
-      class="panel metrics-device-summary metrics-detail-disclosure"
+      class="panel metrics-device-summary"
       data-help-anchor="metrics-devices"
     >
       <summary class="panel-header">

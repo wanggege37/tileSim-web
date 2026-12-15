@@ -31,8 +31,9 @@ function waitForPollInterval(interval: number, signal?: AbortSignal) {
 
 function terminalRun(run: ApiRun): ApiRun | null {
   if (run.status === "completed") return run;
-  if (run.status === "failed") {
-    throw new RunTerminalError(typeof run.error === "string" ? run.error : t("模拟任务没有完成。"));
+  if (run.status === "failed" || run.status === "cancelled" || run.status === "incomplete") {
+    const message = run.status === "cancelled" ? t("已取消") : t("模拟任务没有完成。");
+    throw new RunTerminalError(run.error || message);
   }
   return null;
 }
@@ -79,6 +80,7 @@ async function consumeRunEvents(
         const payload = parseJsonLossless(parsed.data);
         if (isRecord(payload) && typeof payload.run_id === "string") {
           const run = payload as unknown as ApiRun;
+          if (run.run_id !== runId) throw new RunTerminalError(t("运行 ID 不匹配。"));
           onStatus?.(run, "sse");
           if (terminalRun(run)) return { run, timedOut: false };
         }
@@ -116,6 +118,7 @@ export async function waitForRun(runId: string, options: WaitForRunOptions = {})
     options.signal?.throwIfAborted();
     if (attempt > 0) await waitForPollInterval(interval, options.signal);
     const run = await apiRequest<ApiRun>(bridgePaths.getRun(runId), { signal: options.signal });
+    if (run.run_id !== runId) throw new RunTerminalError(t("运行 ID 不匹配。"));
     options.onStatus?.(run, "poll");
     const terminal = terminalRun(run);
     if (terminal) return terminal;

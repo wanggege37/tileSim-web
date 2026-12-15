@@ -1,8 +1,9 @@
 <script setup>
-import { RotateCcw } from "@lucide/vue";
+import { LayoutGrid, RotateCcw } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "../../i18n";
 import InlineHelp from "../../components/InlineHelp.vue";
+import DisclosureSummary from "../../components/ui/DisclosureSummary.vue";
 
 const designSpaceJson = defineModel({ type: String, required: true });
 const props = defineProps({ fieldPath: { type: String, default: "" } });
@@ -29,21 +30,17 @@ const manifestSummary = computed(() => {
 </script>
 
 <template>
-  <details class="panel form-section design-space-disclosure" :open="Boolean(designSpaceJson)">
-    <summary class="form-section-title">
-      <span>03</span>
-      <div>
-        <h2>{{ t("设计空间候选") }}</h2>
+  <details class="design-space-disclosure" :open="Boolean(designSpaceJson)">
+    <DisclosureSummary :title="t('设计空间候选')" :icon="LayoutGrid">
+      <template #help>
         <InlineHelp
           :text="t('可选。需要自定义候选时再展开；仅支持网络与通信参数，最终范围与执行预算由 Bridge 校验。')"
           :interactive="false"
         />
-      </div>
-      <div class="design-space-disclosure-state">
-        <strong>{{ manifestSummary.mode === "built_in" ? t("内置合成候选集") : t("自定义候选 manifest") }}</strong>
-        <small>{{ manifestSummary.candidateCount }} / 256 {{ t("候选") }}</small>
-      </div>
-    </summary>
+      </template>
+      <span>{{ manifestSummary.mode === "built_in" ? t("内置合成候选集") : t("自定义候选 manifest") }}</span>
+      <span class="candidate-count">{{ manifestSummary.candidateCount }} / 256 {{ t("候选") }}</span>
+    </DisclosureSummary>
     <div class="json-editor-section design-space-input">
       <div class="json-toolbar">
         <button v-if="designSpaceJson" class="text-button" @click="designSpaceJson = ''">
@@ -59,6 +56,7 @@ const manifestSummary = computed(() => {
       </div>
       <textarea
         v-model="designSpaceJson"
+        :aria-label="t('设计空间候选')"
         spellcheck="false"
         :aria-invalid="hasDesignSpaceError"
         :placeholder="t('可选：tilesim.design_space.candidates.v1 或 v2')"

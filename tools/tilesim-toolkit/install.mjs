@@ -11,7 +11,8 @@ const targets = {
 
 try {
   const { values } = parseArgs({ options: { agent: { type: "string" }, "skills-dir": { type: "string" } } });
-  if (Number(process.versions.node.split(".")[0]) < 20) throw new Error("Install Node.js 20 or later first.");
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  if (major < 20 || (major === 20 && minor < 3)) throw new Error("Install Node.js 20.3 or later first.");
   const agent = values.agent ?? "both";
   if (agent !== "both" && !Object.hasOwn(targets, agent)) {
     throw new Error("Use --agent codex, --agent claude, or --agent both.");

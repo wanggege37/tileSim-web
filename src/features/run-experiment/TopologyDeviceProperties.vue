@@ -135,7 +135,7 @@ function cellPath(index: number, key: string): string {
       >
         <option value="">{{ t("未指定") }}</option>
         <option v-for="choice in nodeTypeChoices" :key="`${index}-${choice.value}`" :value="choice.value">
-          {{ choice.label }}
+          {{ t(choice.label) }}
         </option>
         <option
           v-if="

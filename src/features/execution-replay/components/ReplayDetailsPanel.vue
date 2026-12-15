@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { computed } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
 import { reportedCollectiveAlgorithmLabel } from "../../../lib/dense-reporting";
 import { eventState } from "../model/playback";
 import { eventTime, executionSubsystemLabel } from "../model/normalize";
 import type { ReplayDocument } from "../model/types";
+import { useAssistantSelection } from "../../agent-copilot-shell";
 
 const props = defineProps<{
   document: ReplayDocument;
@@ -28,6 +30,45 @@ const selectedRoute = computed(() => routeById.value.get(props.selectedRouteId ?
 const selectedFabricEvent = computed(() => fabricEventById.value.get(props.selectedFabricEventId ?? ""));
 const selectedCollectiveStep = computed(() => collectiveStepById.value.get(props.selectedCollectiveStepId ?? ""));
 const selectedStage = computed(() => stageById.value.get(props.selectedStageId ?? ""));
+useAssistantSelection(() => {
+  // Read the moving cursor only on send. Selection changes follow the visible detail, including events within a route.
+  const replay = { page: "replay" as const, runId: props.document.runId, readCursor: () => props.cursorPs };
+  if (selectedFabricEvent.value)
+    return {
+      ...replay,
+      kind: "网络事件",
+      sourcePath: selectedFabricEvent.value.sourcePath,
+      label: selectedFabricEvent.value.label,
+    };
+  if (selectedCollectiveStep.value)
+    return {
+      ...replay,
+      kind: "集合步骤",
+      sourcePath: selectedCollectiveStep.value.sourcePath,
+      label: selectedCollectiveStep.value.sourceDevice + " → " + selectedCollectiveStep.value.destinationDevice,
+    };
+  if (selectedStage.value)
+    return {
+      ...replay,
+      kind: "执行阶段",
+      sourcePath: selectedStage.value.sourcePath,
+      label: selectedStage.value.label,
+    };
+  if (selectedRoute.value)
+    return {
+      ...replay,
+      kind: "网络路径",
+      sourcePath: selectedRoute.value.sourcePath,
+      label: selectedRoute.value.actualPath.join(" → ") || selectedRoute.value.routeId,
+    };
+  if (selectedEvent.value)
+    return {
+      ...replay,
+      kind: "回放事件",
+      sourcePath: selectedEvent.value.sourcePath,
+      label: selectedEvent.value.label,
+    };
+});
 const fabricEventTime = (event: ReplayDocument["fabricEvents"][number]) =>
   event.timing.type === "instant" ? event.timing.atPs : `${event.timing.startPs} – ${event.timing.endPs}`;
 </script>
@@ -151,7 +192,7 @@ const fabricEventTime = (event: ReplayDocument["fabricEvents"][number]) =>
       <dl class="replay-details__facts">
         <div>
           <dt>子系统</dt>
-          <dd :title="selectedStage.subsystem || undefined">
+          <dd>
             {{ executionSubsystemLabel(selectedStage.subsystem) }}
           </dd>
         </div>
@@ -277,7 +318,7 @@ const fabricEventTime = (event: ReplayDocument["fabricEvents"][number]) =>
           <dd>{{ selectedEvent.state }}</dd>
         </div>
       </dl>
-      <p v-if="selectedEvent.detail" class="replay-details__detail">{{ selectedEvent.detail }}</p>
+      <p v-if="selectedEvent.detail" class="replay-details__detail">{{ reportLabel(selectedEvent.detail) }}</p>
       <ArtifactEvidenceLink
         class="replay-details__source"
         :source-path="selectedEvent.sourcePath"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../lib/subsystem-labels";
 import {
   ArrowRight,
   Braces,
@@ -42,6 +43,7 @@ import type { LayerId } from "../features/execution-inspector";
 import { useI18n } from "../i18n";
 import ArtifactEvidenceLink from "../components/ArtifactEvidenceLink.vue";
 import { useEvidenceSelectionStore } from "../stores/evidence-selection";
+import { useAssistantSelection } from "../features/agent-copilot-shell";
 import { useEvidenceAgentStore } from "../stores/evidence-agent";
 import { ReportCoveragePanel } from "../features/report-coverage";
 import { evidenceAgentBackendIdentity } from "../features/evidence-agent";
@@ -94,6 +96,18 @@ const hasResult = computed(() =>
     state.artifactManifest?.artifacts?.some((entry) => entry.artifact_id === "request-attribution"),
   ),
 );
+useAssistantSelection(() => {
+  if (!hasResult.value || !detailOpen.value || showRequestEvidence.value) return;
+  const layer = selected.value;
+  const stage = executionStageSource(state.bundle.execution_envelope?.stages || [], layer.stage?.stage_id);
+  return {
+    page: "execution",
+    runId: state.runId,
+    kind: "执行环节",
+    label: executionLayerName(layer.id),
+    sourcePath: stage || resolutionSource.value,
+  };
+});
 
 const evidenceLabels: Record<string, string> = {
   reported: "有报告记录",
@@ -103,24 +117,9 @@ const evidenceLabels: Record<string, string> = {
   missing: "没有明细",
 };
 
-const boundaryLabels: Record<string, string> = {
-  S0: "工作负载输入",
-  S1: "运行时",
-  S2: "执行语义",
-  S3: "内存资源",
-  S4: "设备计算",
-  S5: "集合通信",
-  S6: "网络执行",
-};
-
 function selectLayer(id: LayerId) {
   selectedId.value = id;
   detailOpen.value = true;
-}
-
-function displayBoundary(value: unknown) {
-  if (!value) return t("边界未知");
-  return String(value).replace(/S[0-6]/g, (id) => t(boundaryLabels[id] || "已声明入口"));
 }
 
 function semanticField(field: string, value: unknown) {
@@ -165,7 +164,7 @@ function displayValue(value: unknown, unit = "") {
   if (unit === "bytes" && typeof value === "number") return `${formatNumber(value / 1_048_576)} MiB`;
   if (typeof value === "number" || typeof value === "bigint" || (typeof value === "string" && /^-?\d+$/.test(value)))
     return `${formatNumber(value)}${unit ? ` ${unit}` : ""}`;
-  return `${value}${unit ? ` ${unit}` : ""}`;
+  return `${reportLabel(String(value))}${unit ? ` ${unit}` : ""}`;
 }
 
 function metricSemantic(metric: ExecutionLayer["stats"][number]) {
@@ -273,7 +272,7 @@ async function exportInterpretationReport() {
         </div>
         <div class="execution-map-actions">
           <div class="panel-count">
-            <GitBranch :size="16" />{{ displayBoundary(state.bundle.run?.summary?.range_label) }}
+            <GitBranch :size="16" />{{ reportLabel(state.bundle.run?.summary?.range_label) || t("边界未知") }}
           </div>
           <button
             id="show-request-evidence"
@@ -502,7 +501,7 @@ async function exportInterpretationReport() {
               <li v-for="check in selected.checks" :key="check.check_id">
                 <StatusPill :value="check.status" />
                 <div>
-                  <strong>{{ check.check_id }}</strong>
+                  <strong>{{ reportLabel(check.check_id) }}</strong>
                   <ExecutionReportNote :value="check.detail" />
                   <ArtifactEvidenceLink
                     :source-path="validationCheckSource(state.bundle.validation?.checks || [], check.check_id)"
@@ -570,7 +569,7 @@ async function exportInterpretationReport() {
             <ExecutionVisualizationPanel :visualization="result.timeline" compact />
             <ol v-if="result.stages.length" class="stage-list">
               <li v-for="stage in result.stages" :key="stage.stage_id">
-                <span :title="stage.subsystem">{{ executionLayerName(stage.subsystem) }}</span>
+                <span>{{ executionLayerName(stage.subsystem) }}</span>
                 <div>
                   <strong>{{ semanticField("stage_kind", stageKind(stage)).reportedLabel }}</strong>
                   <small v-if="semanticField('stage_kind', stageKind(stage)).valueDescription">

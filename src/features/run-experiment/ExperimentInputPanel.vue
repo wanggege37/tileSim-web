@@ -454,43 +454,45 @@ function setExperimentModel(event) {
 <template>
   <article class="panel form-section experiment-input-panel" @input="$emit('input-mutation')">
     <fieldset :disabled="props.readOnly" class="experiment-input-panel__fieldset">
-      <label class="field experiment-model-field">
-        <span>{{ t("模型") }}</span>
-        <SelectMenu
-          aria-label="模型"
-          data-input-path="/experiment/model_id"
-          :model-value="experimentModelId"
-          :disabled="!experimentModelOptions.length"
-          :options="[
-            ...(!experimentModelId ? [{ value: '', label: t('选择模型') }] : []),
-            ...experimentModelOptions.map((modelId) => ({ value: modelId, label: modelId })),
-          ]"
-          @change="setExperimentModel"
-        />
-      </label>
-      <div class="experiment-input-toolbar">
-        <div class="segmented-control">
-          <button
-            :class="{ active: mode === 'controls' }"
-            :disabled="!surface.inputModes.includes('controls')"
-            @click="mode = 'controls'"
-          >
-            <SlidersHorizontal :size="16" />{{ t("快捷控制") }}
-          </button>
-          <button
-            :class="{ active: mode === 'json' }"
-            :disabled="!surface.inputModes.includes('json')"
-            @click="mode = 'json'"
-          >
-            <Braces :size="16" />{{ t("JSON 输入") }}
-          </button>
-          <button
-            :class="{ active: mode === 'trace_package' }"
-            :disabled="!surface.inputModes.includes('trace_package')"
-            @click="mode = 'trace_package'"
-          >
-            <PackageSearch :size="16" />{{ t("Trace package") }}
-          </button>
+      <div class="experiment-input-settings">
+        <label class="field experiment-model-field">
+          <span>{{ t("模型") }}</span>
+          <SelectMenu
+            aria-label="模型"
+            data-input-path="/experiment/model_id"
+            :model-value="experimentModelId"
+            :disabled="!experimentModelOptions.length"
+            :options="[
+              ...(!experimentModelId ? [{ value: '', label: t('选择模型') }] : []),
+              ...experimentModelOptions.map((modelId) => ({ value: modelId, label: modelId })),
+            ]"
+            @change="setExperimentModel"
+          />
+        </label>
+        <div class="experiment-input-toolbar">
+          <div class="segmented-control">
+            <button
+              :class="{ active: mode === 'controls' }"
+              :disabled="!surface.inputModes.includes('controls')"
+              @click="mode = 'controls'"
+            >
+              <SlidersHorizontal :size="16" />{{ t("快捷控制") }}
+            </button>
+            <button
+              :class="{ active: mode === 'json' }"
+              :disabled="!surface.inputModes.includes('json')"
+              @click="mode = 'json'"
+            >
+              <Braces :size="16" />{{ t("JSON 输入") }}
+            </button>
+            <button
+              :class="{ active: mode === 'trace_package' }"
+              :disabled="!surface.inputModes.includes('trace_package')"
+              @click="mode = 'trace_package'"
+            >
+              <PackageSearch :size="16" />{{ t("Trace package") }}
+            </button>
+          </div>
         </div>
       </div>
       <p v-if="props.draftStale" class="structured-note structured-note--warning" role="alert">
@@ -498,7 +500,7 @@ function setExperimentModel(event) {
         <code v-if="props.draftStaleRevision">{{ props.draftStaleRevision }}</code>
       </p>
 
-      <Transition name="input-mode" mode="out-in">
+      <Transition name="input-mode" @leave="(_, done) => done()">
         <section
           v-if="mode === 'controls'"
           key="controls"
@@ -567,7 +569,7 @@ function setExperimentModel(event) {
             </button>
           </div>
 
-          <Transition name="module-panel" mode="out-in">
+          <Transition name="module-panel" @leave="(_, done) => done()">
             <div
               :id="`experiment-module-panel-${activeModule}`"
               :key="activeModule"

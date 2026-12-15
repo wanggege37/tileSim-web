@@ -381,6 +381,8 @@ export const coreEnglishCatalog: Readonly<Record<string, string>> = {
   "校准结果仅证明离线 fixture 工作流一致性，不是 H100、CUDA、NCCL、DCGM 或 PAPI 的真实测量，不能据此生成保真度百分比或真实 held-out fidelity 声明。":
     "Calibration results prove only offline-fixture workflow consistency. They are not real H100, CUDA, NCCL, DCGM, or PAPI measurements and cannot support a fidelity percentage or real held-out fidelity claim.",
   校准证据读取失败: "Failed to read calibration evidence",
+  "暂时无法读取校准证据，请检查本地服务状态后重试。":
+    "Calibration evidence is temporarily unavailable. Check the local service and try again.",
   重试: "Retry",
   "正在运行固定的只读证据工作流…": "Running the fixed read-only evidence workflows…",
   离线校准工作流: "Offline calibration workflow",

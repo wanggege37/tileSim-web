@@ -440,18 +440,9 @@
   }
 }
 
-.step-replacement {
-  margin: 8px 0 0;
-  color: var(--ink);
-}
-.step-replacement > summary {
-  padding: 18px 0 8px;
-  color: var(--ink);
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-  cursor: pointer;
+.step-replacement__body {
+  container-type: inline-size;
+  padding: 0 22px 22px;
 }
 .step-replacement__modes,
 .step-replacement__example {
@@ -472,12 +463,11 @@
 }
 .step-flow {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(520px, 1.1fr);
-  gap: 24px;
+  grid-template-columns: minmax(560px, 1.15fr) minmax(360px, 0.85fr);
+  gap: 18px;
   align-items: start;
   width: 100%;
   min-width: 0;
-  margin-top: 8px;
 }
 .step-flow__graph {
   display: flex;
@@ -594,23 +584,6 @@
   border-top: 0;
   border-left: 1px solid var(--line);
 }
-@media (max-width: 1080px) {
-  .step-flow {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .step-flow__editor {
-    padding: 16px 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-}
-@media (max-width: 640px) {
-  .step-flow__tracks {
-    flex-direction: column;
-    align-items: center;
-  }
-}
 .step-flow__editor header {
   display: flex;
   align-items: center;
@@ -647,12 +620,6 @@
 
 /* Flow overview refinement. Keep the backend-declared order and roles, while
  * giving the two phase lanes a centered, readable visual structure. */
-.step-flow {
-  grid-template-columns: minmax(560px, 1.15fr) minmax(360px, 0.85fr);
-  gap: 18px;
-  margin-top: 12px;
-}
-
 .step-flow__graph {
   padding: 16px;
   border: 1px solid var(--line);
@@ -754,7 +721,9 @@
 
 .step-flow__node[data-replaced="true"] {
   border-color: var(--accent);
-  box-shadow: inset 3px 0 0 var(--accent), 0 2px 8px color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    0 2px 8px color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .step-flow__node[aria-current="step"] {
@@ -774,13 +743,7 @@
   border-top-color: color-mix(in srgb, var(--muted) 62%, var(--line));
 }
 
-.step-flow__editor {
-  padding: 0 0 0 24px;
-  border-top: 0;
-  border-left: 1px solid var(--line);
-}
-
-@media (max-width: 640px) {
+@container (max-width: 500px) {
   .step-flow__graph {
     padding: 12px 8px;
   }
@@ -795,9 +758,9 @@
   }
 }
 
-@media (max-width: 1080px) {
+@container (max-width: 950px) {
   .step-flow {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .step-flow__editor {

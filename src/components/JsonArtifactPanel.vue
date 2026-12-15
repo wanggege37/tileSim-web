@@ -19,6 +19,7 @@ import { useDashboard } from "../store/dashboard";
 import type { ReportKind } from "../contracts/report-model";
 import { useI18n } from "../i18n";
 import { GuidedHelpTrigger } from "../features/guided-help";
+import { useAssistantSelection } from "../features/agent-copilot-shell";
 import { sha256Hex } from "../lib/sha256";
 
 interface ArtifactDefinition {
@@ -74,6 +75,8 @@ const definitions: ArtifactDefinition[] = [
   { id: "runtime-summary", label: "运行期汇总 · Runtime summary", value: () => null },
   { id: "runtime-requests", label: "逐请求记录 · Runtime requests", value: () => null },
   { id: "runtime-analysis", label: "运行期分析 · Runtime analysis", value: () => null },
+  { id: "execution-replay", label: "执行回放 · Replay", value: () => null },
+  { id: "request-attribution", label: "请求归因 · Attribution", value: () => null },
   { id: "metrics", kind: "metrics", label: "指标 · Metrics", value: () => state.bundle.metrics },
   { id: "validation", kind: "validation", label: "验证 · Validation", value: () => state.bundle.validation },
   { id: "tail-cause-chain", kind: "tail", label: "归因 · Tail cause", value: () => state.bundle.tail },
@@ -109,6 +112,21 @@ const currentManifestEntry = computed(() =>
 const activeLine = computed(
   () => searchMatches.value[activeMatchIndex.value]?.lineNumber ?? evidenceLine.value ?? null,
 );
+useAssistantSelection(() => {
+  if (!props.standalone || !currentManifestEntry.value || loading.value || indexError.value || evidenceError.value)
+    return;
+  const pointer = query.value.trim()
+    ? searchMatches.value[activeMatchIndex.value]?.pointer
+    : evidenceLine.value && evidencePointer.value;
+  if (!pointer) return;
+  return {
+    page: "raw_evidence",
+    runId: state.runId,
+    kind: "原始字段",
+    label: pointer,
+    sourcePath: selectedArtifact.value + ":" + pointer,
+  };
+});
 
 function valueSchemaIdentity(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";

@@ -5,7 +5,7 @@ import ComparisonPanel from "../components/ComparisonPanel.vue";
 import EmptyState from "../components/EmptyState.vue";
 import ModalDialog from "../components/ModalDialog.vue";
 import StatusPill from "../components/StatusPill.vue";
-import { formatDate, formatNumber } from "../lib/format";
+import { formatDate, formatNumber, statusLabel } from "../lib/format";
 import { useDashboard } from "../store/dashboard";
 import { useI18n } from "../i18n";
 
@@ -17,18 +17,32 @@ const renameValue = ref("");
 const deleteTarget = ref(null);
 const pageSize = 25;
 const requestedPage = ref(1);
-const pageCount = computed(() => Math.max(1, Math.ceil(filteredRuns.value.length / pageSize)));
+const selectedStatus = ref("");
+const statusCounts = computed(() => {
+  const counts = new Map();
+  for (const run of filteredRuns.value) {
+    const status = run.status || "unknown";
+    counts.set(status, (counts.get(status) ?? 0) + 1);
+  }
+  return counts;
+});
+const matchingRuns = computed(() =>
+  selectedStatus.value
+    ? filteredRuns.value.filter((run) => (run.status || "unknown") === selectedStatus.value)
+    : filteredRuns.value,
+);
+watch(statusCounts, (counts) => {
+  if (counts.size < 2 || !counts.has(selectedStatus.value)) selectedStatus.value = "";
+});
+const pageCount = computed(() => Math.max(1, Math.ceil(matchingRuns.value.length / pageSize)));
 const currentPage = computed(() => Math.min(requestedPage.value, pageCount.value));
 const visibleRuns = computed(() =>
-  filteredRuns.value.slice((currentPage.value - 1) * pageSize, currentPage.value * pageSize),
+  matchingRuns.value.slice((currentPage.value - 1) * pageSize, currentPage.value * pageSize),
 );
 const historyPending = computed(() => state.history.loading || (state.bridge.checking && !state.bridge.connected));
-watch(
-  () => state.history.query,
-  () => {
-    requestedPage.value = 1;
-  },
-);
+watch([() => state.history.query, selectedStatus], () => {
+  requestedPage.value = 1;
+});
 const inputModeLabels = { json: "JSON 输入", controls: "表单配置", legacy: "旧版输入" };
 
 function inputModeLabel(value) {
@@ -68,6 +82,20 @@ async function submitDelete() {
 <template>
   <div class="view-stack history-view">
     <section class="history-toolbar" data-help-anchor="history-runs">
+      <div v-if="statusCounts.size > 1" class="history-status-filter" role="group" :aria-label="t('按运行状态筛选')">
+        <button type="button" :aria-pressed="!selectedStatus" @click="selectedStatus = ''">
+          {{ t("全部") }} <span>{{ filteredRuns.length }}</span>
+        </button>
+        <button
+          v-for="[status, count] in statusCounts"
+          :key="status"
+          type="button"
+          :aria-pressed="selectedStatus === status"
+          @click="selectedStatus = status"
+        >
+          {{ statusLabel(status) }} <span>{{ count }}</span>
+        </button>
+      </div>
       <div class="search-field">
         <Search :size="17" aria-hidden="true" /><input
           v-model="state.history.query"
@@ -190,7 +218,7 @@ async function submitDelete() {
           t("第 {page} / {pages} 页 · {count} 条匹配", {
             page: currentPage,
             pages: pageCount,
-            count: filteredRuns.length,
+            count: matchingRuns.length,
           })
         }}</span>
         <button

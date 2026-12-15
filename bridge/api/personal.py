@@ -31,7 +31,8 @@ def validate_origin(origin):
     if parsed.scheme == "http" and origin == os.environ.get("TILESIM_HTTP_TRIAL_ORIGIN"):
         address = IPv4Address(parsed.hostname)
         if (parsed.port and origin == f"http://{address}:{parsed.port}"
-                and any(address in IPv4Network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))):
+                and (parsed.hostname == "127.0.0.1" or any(address in IPv4Network(network)
+                     for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))):
             return
     if (not parsed.netloc.isascii() or parsed.port == 0 or parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
             or origin != "https://" + parsed.netloc):
@@ -42,6 +43,8 @@ def handler_for(bridge, store, origin):
     validate_origin(origin)
     trial = origin.startswith("http://")
     cookie = "tilesim_http_trial" if trial else COOKIE
+    if trial and urlsplit(origin).hostname == "127.0.0.1":
+        cookie = f"tilesim_local_{urlsplit(origin).port}"
     attributes = "HttpOnly; SameSite=Strict; Path=/api" if trial else "Secure; HttpOnly; SameSite=Lax; Path=/"
 
     class PersonalHandler(bridge.BridgeHandler):
@@ -92,8 +95,10 @@ def handler_for(bridge, store, origin):
                 if (not re.fullmatch("[0-9]{1,4}", size) or not 0 < int(size) <= 2048
                         or self.headers.get_content_type() != "application/json"):
                     return self.deny(400, "invalid_credentials_format", "请提供用户名和密码。")
-                self.session_token = authenticate(store, action, self.rfile.read(int(size)), self.session_token)
-                self.session_cookie = f"{cookie}={self.session_token}; {attributes}; Max-Age=28800"
+                self.session_token, max_age = authenticate(store, action, self.rfile.read(int(size)), self.session_token)
+                self.session_cookie = f"{cookie}={self.session_token}; {attributes}"
+                if max_age is not None:
+                    self.session_cookie += f"; Max-Age={max_age}"
                 self.account = store.session(self.session_token)
                 if not self.account:
                     self.session_cookie = None
@@ -208,7 +213,7 @@ def handler_for(bridge, store, origin):
                     target = (bridge.STATIC_ROOT / path[1:]).resolve()
                     if (not re.fullmatch(r"/assets/[\w.-]+", path)
                             or not target.is_relative_to(bridge.STATIC_ROOT.resolve())
-                            or target.suffix not in {".css", ".js", ".woff2", ".png", ".svg"}
+                            or target.suffix not in {".css", ".js", ".woff2", ".png", ".svg", ".webp"}
                             or not target.is_file()):
                         return self.send_error(404)
                     return super().do_GET()

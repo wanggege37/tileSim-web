@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel, subsystemLabel } from "../lib/subsystem-labels";
 import { Bot, ChevronDown, DatabaseZap, RefreshCw, ShieldAlert } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import type { Week7EvidenceBundle } from "../features/week7-evidence";
@@ -30,6 +31,9 @@ const queryContext = computed(() => {
 });
 
 function displayError(error: unknown) {
+  if (error instanceof TypeError && error.message === "Failed to fetch") {
+    return t("暂时无法读取校准证据，请检查本地服务状态后重试。");
+  }
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -47,7 +51,7 @@ async function load(refresh = false) {
 
 function operatingRegion(region: Record<string, string>) {
   return Object.entries(region)
-    .map(([key, value]) => `${key}=${value}`)
+    .map(([key, value]) => key + "=" + reportLabel(value))
     .join(" · ");
 }
 
@@ -145,7 +149,7 @@ onMounted(() => void load());
             <tbody>
               <tr v-for="scope in data.calibration.scopes" :key="`${scope.subsystem}:${scope.fit_scope}`">
                 <td>
-                  <strong>{{ scope.subsystem }} · {{ scope.fit_scope }}</strong>
+                  <strong>{{ subsystemLabel(scope.subsystem) }} · {{ scope.fit_scope }}</strong>
                   <small>{{ operatingRegion(scope.operating_region) }}</small>
                   <small>{{ scope.input_unit }} → {{ scope.observed_unit }}</small>
                 </td>
@@ -214,12 +218,12 @@ onMounted(() => void load());
                   <strong>{{ rule.report_kind }}</strong
                   ><code>{{ rule.field_path }}</code>
                 </td>
-                <td>{{ rule.source_object }}</td>
-                <td>{{ rule.computation_rule }}</td>
+                <td>{{ reportLabel(rule.source_object) }}</td>
+                <td>{{ reportLabel(rule.computation_rule) }}</td>
                 <td>
-                  <code>{{ rule.validation_check }}</code>
+                  <code>{{ reportLabel(rule.validation_check) }}</code>
                 </td>
-                <td>{{ rule.allowed_claim }}</td>
+                <td>{{ reportLabel(rule.allowed_claim) }}</td>
               </tr>
             </tbody>
           </table>
@@ -241,12 +245,12 @@ onMounted(() => void load());
 
         <dl class="week7-summary-grid week7-agent-summary">
           <div>
-            <dt>intent_id</dt>
-            <dd>{{ data.orchestration.intent_id }}</dd>
+            <dt>{{ t("编排任务") }}</dt>
+            <dd>{{ reportLabel(data.orchestration.intent_id) }}</dd>
           </div>
           <div>
-            <dt>run_instance_id</dt>
-            <dd>{{ data.orchestration.run_instance_id }}</dd>
+            <dt>{{ t("运行实例") }}</dt>
+            <dd>{{ reportLabel(data.orchestration.run_instance_id) }}</dd>
           </div>
           <div>
             <dt>frozen_configuration_digest</dt>
@@ -267,7 +271,7 @@ onMounted(() => void load());
               <small>{{ call.status }}</small>
               <strong>{{ call.tool_name }}</strong>
               <code>{{ call.input_digest }}</code>
-              <p>{{ call.output_reference }}</p>
+              <p>{{ reportLabel(call.output_reference) }}</p>
             </div>
           </li>
         </ol>

@@ -77,6 +77,7 @@ export const structuredInputEnglishCatalog: Readonly<Record<string, string>> = {
   外部清单: "External manifest",
   内置网络候选: "Built-in network candidates",
   设计空间候选: "Design-space candidates",
+  替换执行步骤: "Replace execution steps",
   "可选：tilesim.design_space.candidates.v1 或 v2": "Optional: tilesim.design_space.candidates.v1 or v2",
   "仅支持网络与通信参数；最终范围与执行预算由 Bridge 校验。":
     "Only network and communication parameters are supported; Bridge validates the final range and execution budget.",

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { computed } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
 import InlineHelp from "../../../components/InlineHelp.vue";
@@ -48,19 +49,15 @@ const hasTechnicalDetails = computed(() =>
     <header>
       <strong>{{ title }}</strong>
       <small :class="`availability--${node.availability}`">{{ statusLabel }}</small>
-      <InlineHelp :text="t(node.detail)" :label="t('查看 {title} 的技术说明', { title })" />
+      <InlineHelp :text="reportLabel(t(node.detail))" :label="t('查看 {title} 的技术说明', { title })" />
     </header>
     <div class="run-bound-node-content">
       <p class="run-bound-node-summary">{{ summary }}</p>
       <details v-if="hasTechnicalDetails" class="run-bound-technical-details">
         <summary>{{ isEnglish ? "View technical details" : "查看技术详情" }}</summary>
-        <div class="run-bound-technical-section">
-          <span>{{ isEnglish ? "Module identifier" : "模块标识" }}</span>
-          <code>{{ node.subsystem }}</code>
-        </div>
         <div v-if="node.entityIds.length" class="run-bound-technical-section">
           <span>{{ t("内部标识") }}</span>
-          <code v-for="id in node.entityIds" :key="id">{{ id }}</code>
+          <code v-for="id in node.entityIds" :key="id">{{ reportLabel(id) }}</code>
         </div>
         <div v-if="node.references.length" class="run-bound-technical-section">
           <span>{{ t("来源证据") }}</span>
@@ -69,11 +66,11 @@ const hasTechnicalDetails = computed(() =>
               v-for="item in node.references"
               :key="item.sourcePath"
               :source-path="item.sourcePath"
-              :label="item.label"
+              :label="reportLabel(item.label)"
             />
           </div>
         </div>
-        <p class="run-bound-technical-note">{{ t(node.detail) }}</p>
+        <p class="run-bound-technical-note">{{ reportLabel(t(node.detail)) }}</p>
       </details>
     </div>
   </article>

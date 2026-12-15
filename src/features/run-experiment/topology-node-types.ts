@@ -73,14 +73,9 @@ export function topologyNodeTypesFromCapabilities(capabilities: CapabilitiesWith
   return result;
 }
 
-/** Known display metadata for existing/custom topology strings. */
+/** Known display metadata for the node types currently published by the backend. */
 const TOPOLOGY_NODE_DISPLAY_TYPES: readonly TopologyNodeType[] = [
-  { value: "CPU", label: "CPU 主机", prefix: "host", category: "host", participant: false },
   { value: "GPU", label: "GPU", prefix: "gpu", category: "compute", participant: true },
-  { value: "NIC", label: "网卡", prefix: "nic", category: "network", participant: false },
-  { value: "Router", label: "路由器", prefix: "rtr", category: "network", participant: false },
-  { value: "Bridge", label: "网络桥", prefix: "br", category: "network", participant: false },
-  { value: "Storage", label: "存储", prefix: "storage", category: "storage", participant: false },
   { value: "Switch", label: "交换机", prefix: "sw", category: "network", participant: false },
 ];
 

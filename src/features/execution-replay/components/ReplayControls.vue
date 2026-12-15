@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { Play, Pause, StepForward, StepBack, RotateCcw } from "@lucide/vue";
 import { formatReportedPicoseconds } from "../model/playback";
 import { REPLAY_SPEED_OPTIONS, replaySpeedLabel } from "../model/speed";
 
 defineProps<{
   isPlaying: boolean;
   speed: number;
+  preview?: boolean;
   canPlay: boolean;
   canStep: boolean;
   canStepStage?: boolean;
@@ -22,7 +24,7 @@ const emit = defineEmits<{
   nextStage: [];
   previousCollective: [];
   nextCollective: [];
-  "update:speed": [value: number];
+  "update:speed": [value: number | null];
 }>();
 </script>
 
@@ -30,7 +32,7 @@ const emit = defineEmits<{
   <div class="replay-controls" role="group" aria-label="执行回放控制">
     <div class="replay-controls__group replay-controls__group--primary" role="group" aria-label="播放与步进">
       <button class="button button--secondary" type="button" :disabled="!canStep" @click="emit('previous')">
-        上一步
+        <StepBack :size="14" aria-hidden="true" /> 上一步
       </button>
       <button
         class="button button--primary replay-controls__play"
@@ -40,9 +42,17 @@ const emit = defineEmits<{
         :aria-label="isPlaying ? '暂停执行回放' : reducedMotion ? '按事件前进' : '播放执行回放'"
         @click="emit('toggle')"
       >
+        <component
+          :is="isPlaying ? Pause : reducedMotion ? StepForward : Play"
+          :size="15"
+          fill="currentColor"
+          aria-hidden="true"
+        />
         {{ isPlaying ? "暂停" : reducedMotion ? "前进" : "播放" }}
       </button>
-      <button class="button button--secondary" type="button" :disabled="!canStep" @click="emit('next')">下一步</button>
+      <button class="button button--secondary" type="button" :disabled="!canStep" @click="emit('next')">
+        下一步 <StepForward :size="14" aria-hidden="true" />
+      </button>
     </div>
     <div class="replay-controls__group" role="group" aria-label="阶段步进">
       <button
@@ -82,15 +92,18 @@ const emit = defineEmits<{
         集合 +
       </button>
     </div>
-    <button class="button button--secondary" type="button" :disabled="!canStep" @click="emit('reset')">重置</button>
+    <button class="button button--secondary" type="button" :disabled="!canStep" @click="emit('reset')">
+      <RotateCcw :size="14" aria-hidden="true" /> 重置
+    </button>
     <label class="replay-speed">
-      <span>慢放速度</span>
+      <span>播放速度</span>
       <select
         class="replay-speed__select"
-        :value="speed"
+        :value="preview ? 'preview' : speed"
         aria-label="播放速度"
-        @change="emit('update:speed', Number(($event.target as HTMLSelectElement).value))"
+        @change="emit('update:speed', Number(($event.target as HTMLSelectElement).value) || null)"
       >
+        <option value="preview">全程预览 · 30 秒</option>
         <option v-for="value in REPLAY_SPEED_OPTIONS" :key="value" :value="value">
           {{ replaySpeedLabel(value) }}
         </option>
@@ -106,6 +119,10 @@ const emit = defineEmits<{
 
 <style scoped>
 .replay-controls .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   min-height: 34px;
   padding: 7px 12px;
   border: 1px solid var(--line-strong);
@@ -251,7 +268,8 @@ const emit = defineEmits<{
 .replay-cursor-readout {
   display: grid;
   justify-items: end;
-  min-width: 9ch;
+  min-width: 17ch;
+  font-variant-numeric: tabular-nums;
   padding: 5px 8px;
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
   border-radius: var(--radius-control);
@@ -277,5 +295,4 @@ const emit = defineEmits<{
     margin-left: 0;
   }
 }
-
 </style>

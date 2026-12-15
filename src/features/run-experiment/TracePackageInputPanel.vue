@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../lib/subsystem-labels";
 import { computed } from "vue";
 import { PackageSearch, RefreshCw, ShieldCheck, TriangleAlert } from "@lucide/vue";
 import type { TracePackageCatalogResponse } from "../../lib/api";
@@ -135,11 +136,11 @@ const selectedPackage = computed(
           </div>
           <div>
             <dt>{{ t("入口边界") }}</dt>
-            <dd>{{ selectedPackage.entry_boundary || "—" }}</dd>
+            <dd>{{ reportLabel(selectedPackage.entry_boundary) || "—" }}</dd>
           </div>
           <div>
             <dt>{{ t("入口 Trace 类型") }}</dt>
-            <dd>{{ selectedPackage.entry_trace_kind || "—" }}</dd>
+            <dd>{{ reportLabel(selectedPackage.entry_trace_kind) || "—" }}</dd>
           </div>
           <div class="trace-manifest-digest">
             <dt>manifest SHA-256</dt>

@@ -1,0 +1,3 @@
+# Optional local TileSim assistant, including the bundled Claude Code runtime.
+claude-agent-sdk==0.2.193
+httpx==0.28.1
