@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vBarReveal } from "../lib/bar-reveal";
 import { Braces, ChevronDown, GitCommitHorizontal, ShieldCheck, Target, TriangleAlert } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import EmptyState from "./EmptyState.vue";
@@ -212,7 +213,7 @@ function semanticField(field: string, value: unknown) {
                 <tr v-for="{ item, sourceIndex } in visibleRanking" :key="sourceIndex" class="ranking-row">
                   <td class="rank-index">{{ item.rank ?? t("未报告") }}</td>
                   <th scope="row" class="rank-copy">
-                    <small>{{ executionLayerName(item.subsystem) }} · {{ item.subsystem }}</small
+                    <small>{{ executionLayerName(item.subsystem) }}</small
                     ><strong>{{ item.component_code || t("未报告") }}</strong>
                     <p v-if="item.detail">
                       <small>{{ backendExplanation(item.detail).label }}</small>
@@ -222,7 +223,11 @@ function semanticField(field: string, value: unknown) {
                   <td class="attribution-share">
                     <strong>{{ formatPercent(item.share) }}</strong>
                     <div class="rank-bar" aria-hidden="true">
-                      <span v-if="shareWidth(item.share) !== null" :style="{ width: shareWidth(item.share)! }"></span>
+                      <span
+                        v-if="shareWidth(item.share) !== null"
+                        v-bar-reveal
+                        :style="{ width: shareWidth(item.share)! }"
+                      ></span>
                     </div>
                     <small v-if="shareOutOfRange(item.share)" class="attribution-share-warning">{{
                       t("超出 0–100%，不绘制份额条")

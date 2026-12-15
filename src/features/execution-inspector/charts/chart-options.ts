@@ -31,6 +31,12 @@ export function chartOption(visualization: LayerVisualization): EChartsCoreOptio
   const reducedMotion =
     typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const animationDuration = reducedMotion ? 0 : 260;
+  const barMotion = {
+    animationDuration: reducedMotion ? 0 : 620,
+    animationDelay: (index: number) => (reducedMotion ? 0 : Math.min(index, 8) * 32),
+    animationEasing: "quarticOut" as const,
+    animationEasingUpdate: "cubicOut" as const,
+  };
   const ink = cssColor("--ink", "#25302c");
   const muted = cssColor("--muted", "#66736d");
   const line = cssColor("--line-strong", "#cfd7d2");
@@ -144,6 +150,7 @@ export function chartOption(visualization: LayerVisualization): EChartsCoreOptio
         {
           name: t("相对开始"),
           type: "bar",
+          ...barMotion,
           stack: "stage",
           silent: true,
           itemStyle: { color: "transparent" },
@@ -153,6 +160,7 @@ export function chartOption(visualization: LayerVisualization): EChartsCoreOptio
         {
           name: t("持续时间"),
           type: "bar",
+          ...barMotion,
           stack: "stage",
           barMaxWidth: 18,
           itemStyle: { color: seriesColors[1] || palette[1], borderRadius: 3 },
@@ -203,6 +211,7 @@ export function chartOption(visualization: LayerVisualization): EChartsCoreOptio
     series: visualization.series.map((series, seriesIndex) => ({
       name: series.name,
       type: "bar",
+      ...barMotion,
       stack: visualization.kind === "stacked-bar" ? "contribution" : undefined,
       barMaxWidth: visualization.series.length > 1 ? 12 : 16,
       label: {

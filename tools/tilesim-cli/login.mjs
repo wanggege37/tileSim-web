@@ -39,16 +39,19 @@ function splitLine(line) {
   return parts.map((part) => (/^["']/.test(part) ? part.slice(1, -1) : part));
 }
 
-export async function login(origin, catalog, execute, { httpTrial = false, agent = false } = {}) {
-  siteOrigin(origin, httpTrial);
-  if (!httpTrial && !origin.startsWith("https://")) throw new Error("CLI pairing requires HTTPS.");
+export async function login(value, catalog, execute, { httpTrial = false, localPersonal = false, agent = false } = {}) {
+  const origin = siteOrigin(value, httpTrial);
+  if (localPersonal && (origin !== value || !origin.startsWith("http://127.0.0.1:") || !new URL(origin).port))
+    throw new Error("--local-personal requires the exact local personal site http://127.0.0.1:PORT.");
+  if (!httpTrial && !localPersonal && !origin.startsWith("https://")) throw new Error("CLI pairing requires HTTPS.");
   const secret = randomBytes(32).toString("hex");
   const challenge = createHash("sha256").update(secret).digest("hex");
   const headers = { Authorization: "Bearer tscli_" + secret };
   const ops = catalog.commands["auth.login"].operations;
   const endpoint = (id) => origin + catalog.apiPath + ops.find((op) => op.id === id).path;
   const prompt = (message) => process.stderr.write(message + "\n");
-  if (httpTrial) prompt("HTTP trial: traffic, credentials and results are unencrypted. Use non-sensitive data only.");
+  if (httpTrial || localPersonal)
+    prompt("HTTP trial: traffic, credentials and results are unencrypted. Use non-sensitive data only.");
   let prompted = false;
   const deadline = Date.now() + 120000;
   let identity;

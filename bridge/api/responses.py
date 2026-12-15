@@ -43,7 +43,7 @@ def add_contract_headers(
     handler.send_header("X-TileSim-Schema-Set-Revision", schema_set_revision)
     handler.send_header(
         "Access-Control-Expose-Headers",
-        "X-Request-ID, X-TileSim-API-Version, X-TileSim-Schema-Set-Revision, X-TileSim-Assistant-Session",
+        "X-Request-ID, X-TileSim-API-Version, X-TileSim-Schema-Set-Revision",
     )
 
 
@@ -69,7 +69,7 @@ def write_json(
     handler.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
     handler.send_header(
         "Access-Control-Allow-Headers",
-        "Content-Type, X-Request-ID, Idempotency-Key, Last-Event-ID, X-TileSim-Principal, X-TileSim-Workspace, X-TileSim-Scopes, X-TileSim-Assistant-Session",
+        "Content-Type, X-Request-ID, Idempotency-Key, Last-Event-ID, X-TileSim-Principal, X-TileSim-Workspace, X-TileSim-Scopes",
     )
     handler.end_headers()
     handler.wfile.write(body)

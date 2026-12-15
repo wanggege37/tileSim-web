@@ -20,43 +20,18 @@
       "schema_identity": "tilesim.bridge.experiment_descriptor.v1",
       "create_run_schema_identity": "tilesim.bridge.create_run_request.v1"
     },
+    "claude_code": {
+      "endpoint": "POST /api/agent/claude-code",
+      "protocols": ["anthropic", "openai"],
+      "events": ["models", "health", "text", "tool", "proposal", "ping", "error", "terminal"],
+      "deployment": "local_workspace",
+      "credential_storage": "tab_memory_only"
+    },
     "assistant_model": {
       "descriptor_endpoint": "GET /api/agent/assistant-model",
-      "plan_endpoint": "POST /api/agent/scenario-plan",
-      "chat_endpoint": "POST /api/agent/scenario-chat",
-      "result_analysis_endpoint": "POST /api/agent/result-analysis",
-      "catalogue_endpoint": "GET /api/agent/assistant-model-catalogue",
-      "selection_endpoint": "POST /api/agent/assistant-model-selection",
       "descriptor_schema_identity": "tilesim.bridge.assistant_model_descriptor.v1",
-      "plan_schema_identity": "tilesim.bridge.assistant_model_plan.v1",
-      "chat_schema_identity": "tilesim.bridge.assistant_model_chat.v1",
-      "result_analysis_schema_identity": "tilesim.bridge.result_analysis_chat.v1",
-      "catalogue_schema_identity": "tilesim.bridge.assistant_model_catalogue.v1",
-      "selection_schema_identity": "tilesim.bridge.assistant_model_selection.v1",
-      "chat_events": ["prose", "plan", "error", "done"],
-      "result_analysis_events": ["prose", "error", "done"],
       "provider_id": "tilesim_assistant_openai_v1",
-      "credential_storage": "process_environment_only",
-      "conversation_storage": "client_session_only",
-      "model_selection_storage": "bridge_process_only"
-    },
-    "agent_intent": {
-      "endpoint": "POST /api/agent/intent",
-      "request_schema_identity": "tilesim.agent_intent.request.v1",
-      "response_schema_identity": "tilesim.agent_intent.response.v1",
-      "page_entry_schema_identity": "tilesim.agent_intent.page_entry.v1",
-      "contract_revision": "2026-10-28.agent-intent.v1",
-      "protocol": "tilesim.agent_intent.v1",
-      "execution": "read_only_model_proposal",
-      "candidate_page_source": "frontend_published_page_catalog"
-    },
-    "legacy_contracts": {
-      "assistant_intent": {
-        "status": "legacy_compatibility",
-        "schema_identities": ["tilesim.assistant_intent.request.v1", "tilesim.assistant_intent.response.v1"],
-        "replacement": "agent_intent",
-        "routable": false
-      }
+      "credential_storage": "process_environment_only"
     },
     "trace_packages": {
       "catalog_endpoint": "GET /api/trace-packages",
@@ -1094,37 +1069,6 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/AssistantModelDescriptor"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/agent/intent": {
-      "post": {
-        "operationId": "agentIntent",
-        "x-client-request-type": "AgentIntentRequest",
-        "x-client-response-type": "AgentIntentResponse",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "./schemas/agent-intent/request.schema.json"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/AgentIntent"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2708,23 +2652,6 @@
         }
       }
     },
-    "/agent/assistant-model-catalogue": {
-      "get": {
-        "operationId": "assistantModelCatalogue",
-        "x-client-response-type": "AssistantModelCatalogueResponse",
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/AssistantModelCatalogue"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/agent/flows/{flow_id}/authorization/revoke": {
       "parameters": [
         {
@@ -2772,84 +2699,96 @@
         }
       }
     },
-    "/agent/assistant-model-selection": {
+    "/agent/claude-code": {
       "post": {
-        "operationId": "selectAssistantModel",
-        "x-client-request-type": "AssistantModelSelectionRequest",
-        "x-client-response-type": "AssistantModelSelectionResponse",
+        "operationId": "streamClaudeCode",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AssistantModelSelectionRequest"
+                "type": "object",
+                "required": [
+                  "mode",
+                  "api_key",
+                  "base_url"
+                ],
+                "oneOf": [
+                  { "properties": { "mode": { "enum": ["models"] } } },
+                  { "properties": { "mode": { "enum": ["test"] } }, "required": ["model"] },
+                  { "properties": { "mode": { "enum": ["chat"] } }, "required": ["model", "messages"] }
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "models",
+                      "test",
+                      "chat"
+                    ]
+                  },
+                  "protocol": {
+                    "type": "string",
+                    "enum": ["anthropic", "openai"],
+                    "default": "anthropic"
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "format": "password",
+                    "maxLength": 4096
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 1024
+                  },
+                  "model": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "page": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "run_id": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "messages": {
+                    "type": "array",
+                    "maxItems": 12,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "text"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 8000
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/AssistantModelSelection"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/agent/scenario-plan": {
-      "post": {
-        "operationId": "planAgentScenario",
-        "x-client-request-type": "AssistantModelPlanRequest",
-        "x-client-response-type": "AssistantModelPlanResponse",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AssistantModelPlanRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/AssistantModelPlan"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/agent/scenario-chat": {
-      "post": {
-        "operationId": "streamAgentScenarioChat",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AssistantModelChatRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "One streamed conversation turn: prose events while the answer is written, then one plan event",
+            "description": "Local model discovery, single-token probe or assistant turn over server-sent events.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -2866,41 +2805,8 @@
           },
           "default": {
             "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/agent/result-analysis": {
-      "post": {
-        "operationId": "streamAgentResultAnalysis",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AssistantResultAnalysisRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "One streamed, read-only result analysis: prose events while the answer is written, then done",
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
           },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          },
-          "default": {
+          "403": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -4013,489 +3919,6 @@
         },
         "additionalProperties": false
       },
-      "AssistantModelChatRequest": {
-        "type": "object",
-        "required": ["messages"],
-        "properties": {
-          "messages": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 12,
-            "description": "The transcript the client already shows, oldest first, ending with the user's turn. Only the user and assistant roles are accepted.",
-            "items": {
-              "type": "object",
-              "required": ["role", "content"],
-              "properties": {
-                "role": {
-                  "type": "string",
-                  "enum": ["user", "assistant"]
-                },
-                "content": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2000
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "panel_values": {
-            "type": "object",
-            "maxProperties": 40,
-            "description": "The current panel values, keyed by bare parameter name. Read-only context for the model; never executed or written.",
-            "additionalProperties": {
-              "type": "string",
-              "maxLength": 120
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      "AssistantResultAnalysisRequest": {
-        "type": "object",
-        "required": ["messages", "context"],
-        "properties": {
-          "messages": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 12,
-            "description": "The client-side transcript, ending with the user's result question.",
-            "items": {
-              "type": "object",
-              "required": ["role", "content"],
-              "properties": {
-                "role": {
-                  "type": "string",
-                  "enum": ["user", "assistant"]
-                },
-                "content": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2000
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "context": {
-            "type": "object",
-            "required": ["run_id", "sections", "evidence_paths", "evidence"],
-            "properties": {
-              "run_id": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 200
-              },
-              "sections": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": 8,
-                "items": {
-                  "type": "object",
-                  "required": ["title", "body"],
-                  "properties": {
-                    "title": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120
-                    },
-                    "body": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 5000
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              },
-              "evidence_paths": {
-                "type": "array",
-                "maxItems": 64,
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                }
-              },
-              "evidence": {
-                "type": "object",
-                "required": [
-                  "manifest_status",
-                  "artifact_count",
-                  "full_content_count",
-                  "summary_only_count",
-                  "unavailable_count",
-                  "rejected_count",
-                  "artifacts",
-                  "rejected_artifacts"
-                ],
-                "properties": {
-                  "manifest_status": {
-                    "type": "string",
-                    "enum": ["verified", "unavailable", "run_mismatch"]
-                  },
-                  "artifact_count": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "full_content_count": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "summary_only_count": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "unavailable_count": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "rejected_count": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "artifacts": {
-                    "type": "array",
-                    "maxItems": 32,
-                    "items": {
-                      "type": "object",
-                      "required": [
-                        "artifact_id",
-                        "file_name",
-                        "report_kind",
-                        "schema_identity",
-                        "sha256",
-                        "bytes",
-                        "contract_status",
-                        "content_status"
-                      ],
-                      "properties": {
-                        "artifact_id": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        },
-                        "file_name": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 240
-                        },
-                        "report_kind": {
-                          "type": ["string", "null"],
-                          "maxLength": 120
-                        },
-                        "schema_identity": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 240
-                        },
-                        "sha256": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
-                        },
-                        "bytes": {
-                          "type": "string",
-                          "maxLength": 80
-                        },
-                        "contract_status": {
-                          "type": "string",
-                          "enum": ["supported", "legacy_compatibility", "not_applicable"]
-                        },
-                        "content_status": {
-                          "type": "string",
-                          "enum": ["full", "summary_only", "unavailable", "not_applicable", "expected_absence"]
-                        },
-                        "content": {},
-                        "omission_reason": {
-                          "type": "string",
-                          "enum": ["too_large_for_model_context", "verification_failed"]
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "rejected_artifacts": {
-                    "type": "array",
-                    "maxItems": 64,
-                    "items": {
-                      "type": "object",
-                      "required": ["artifact_id", "schema_identity", "reason", "json_pointer"],
-                      "properties": {
-                        "artifact_id": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        "schema_identity": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        "reason": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        "json_pointer": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "additionalProperties": false
-      },
-      "AssistantModelPlanRequest": {
-        "type": "object",
-        "required": ["instruction"],
-        "properties": {
-          "instruction": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
-          }
-        },
-        "additionalProperties": false
-      },
-      "AgentIntentPageEntry": {
-        "$ref": "./schemas/agent-intent/page-entry.schema.json"
-      },
-      "AgentIntentRequest": {
-        "$ref": "./schemas/agent-intent/request.schema.json"
-      },
-      "AgentIntentResponse": {
-        "$ref": "./schemas/agent-intent/response.schema.json"
-      },
-      "AssistantModelPlanResponse": {
-        "type": "object",
-        "required": [
-          "schema_version",
-          "schema_set_revision",
-          "protocol",
-          "provider_id",
-          "model_id",
-          "served_model",
-          "instruction",
-          "answer_state",
-          "title",
-          "rationale",
-          "settings",
-          "dropped",
-          "applied",
-          "executed"
-        ],
-        "properties": {
-          "schema_version": {
-            "type": "string"
-          },
-          "schema_set_revision": {
-            "type": "string"
-          },
-          "protocol": {
-            "type": "string"
-          },
-          "provider_id": {
-            "type": "string"
-          },
-          "model_id": {
-            "type": "string"
-          },
-          "served_model": {
-            "type": "string"
-          },
-          "instruction": {
-            "type": "string"
-          },
-          "answer_state": {
-            "type": "string",
-            "enum": ["settings", "prose_only", "settings_unparsed"],
-            "description": "settings: a settings block was read. prose_only: the model answered in prose and proposed nothing. settings_unparsed: a settings block was present but could not be read, so no value is proposed."
-          },
-          "title": {
-            "type": "string"
-          },
-          "rationale": {
-            "type": "string"
-          },
-          "settings": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["key", "value", "why"],
-              "properties": {
-                "key": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                },
-                "why": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "structured_inputs": {
-            "type": "object",
-            "required": ["runtime_trace", "topology"],
-            "properties": {
-              "runtime_trace": {
-                "type": "object",
-                "description": "Validated synthetic runtime trace document."
-              },
-              "topology": {
-                "type": "object",
-                "description": "Validated synthetic topology document."
-              }
-            },
-            "additionalProperties": false,
-            "description": "Optional complete synthetic runtime_trace and topology proposal. The page validates and applies it atomically; it never creates a run."
-          },
-          "dropped": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["key", "reason"],
-              "properties": {
-                "key": {
-                  "type": "string"
-                },
-                "reason": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "applied": {
-            "type": "boolean"
-          },
-          "executed": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": false
-      },
-      "AssistantModelCatalogueResponse": {
-        "type": "object",
-        "required": [
-          "schema_version",
-          "schema_set_revision",
-          "protocol",
-          "provider_id",
-          "models",
-          "count",
-          "selected_model",
-          "session_override"
-        ],
-        "properties": {
-          "schema_version": {
-            "type": "string"
-          },
-          "schema_set_revision": {
-            "type": "string"
-          },
-          "protocol": {
-            "type": "string"
-          },
-          "provider_id": {
-            "type": "string"
-          },
-          "models": {
-            "type": "array",
-            "minItems": 1,
-            "description": "The model identities the configured service publishes, in the order it published them and without duplicates. Read with the credential the channel already holds; the credential is never part of this response.",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "selected_model": {
-            "type": "string",
-            "description": "The identity the next request will use: a panel selection when one is in force for this process, otherwise the configured identity."
-          },
-          "session_override": {
-            "type": "boolean",
-            "description": "True when selected_model came from a panel selection for this process rather than from the saved configuration."
-          }
-        },
-        "additionalProperties": false
-      },
-      "AssistantModelSelectionRequest": {
-        "type": "object",
-        "required": ["model"],
-        "properties": {
-          "model": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          }
-        },
-        "additionalProperties": false
-      },
-      "AssistantModelSelectionResponse": {
-        "type": "object",
-        "required": [
-          "schema_version",
-          "schema_set_revision",
-          "protocol",
-          "provider_id",
-          "selected_model",
-          "previous_model",
-          "in_force",
-          "persisted",
-          "session_only"
-        ],
-        "properties": {
-          "schema_version": {
-            "type": "string"
-          },
-          "schema_set_revision": {
-            "type": "string"
-          },
-          "protocol": {
-            "type": "string"
-          },
-          "provider_id": {
-            "type": "string"
-          },
-          "selected_model": {
-            "type": "string"
-          },
-          "previous_model": {
-            "type": "string"
-          },
-          "in_force": {
-            "type": "boolean",
-            "description": "True, always: the identity is the one this Bridge process uses from the next request on."
-          },
-          "persisted": {
-            "type": "boolean",
-            "description": "False, always: this endpoint never writes the saved configuration, which stays owned by the launcher."
-          },
-          "session_only": {
-            "type": "boolean",
-            "description": "True, always: the selection lasts until this Bridge process is restarted."
-          }
-        },
-        "additionalProperties": false
-      },
       "EvidenceAgentDescriptorResponse": {
         "$ref": "./schemas/evidence-agent-descriptor.schema.json"
       },
@@ -5536,46 +4959,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/AssistantModelDescriptorResponse"
-            }
-          }
-        }
-      },
-      "AgentIntent": {
-        "description": "Model-derived intent proposal constrained to the published page catalog",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/AgentIntentResponse"
-            }
-          }
-        }
-      },
-      "AssistantModelPlan": {
-        "description": "One validated scenario plan proposal; applying it stays a client-side action",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/AssistantModelPlanResponse"
-            }
-          }
-        }
-      },
-      "AssistantModelCatalogue": {
-        "description": "The model identities the configured service publishes; read with the channel credential, which never leaves the Bridge",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/AssistantModelCatalogueResponse"
-            }
-          }
-        }
-      },
-      "AssistantModelSelection": {
-        "description": "The identity now in force for this Bridge process; nothing was persisted and no run was created",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/AssistantModelSelectionResponse"
             }
           }
         }

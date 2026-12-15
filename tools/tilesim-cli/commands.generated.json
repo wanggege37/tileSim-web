@@ -1,6 +1,6 @@
 {
   "apiVersion": "tilesim.bridge.api.v1",
-  "schemaRevision": "sha256:2d35ff6034a01375d6dff857a593778d52aa82c2dd7f8a49e46bb7dfa8c64a24",
+  "schemaRevision": "sha256:9b893176ea2a76e2cf5c4303c09e5f740ae924d521567d437ae390906aa047b8",
   "apiPath": "/api",
   "commands": {
     "auth.login": {
@@ -8,7 +8,7 @@
       "effect": "write",
       "generation": "manual",
       "requirements": [
-        "本地 Agent 使用 --agent，内网 HTTP 试用另加 --http-trial。只批准本人发起的任务。令牌仅留进程内存，输入 exit 撤销授权。"
+        "本地 Agent 使用 --agent，内网 HTTP 试用另加 --http-trial，本机个人版另加 --local-personal。只批准本人发起的任务。令牌仅留进程内存，输入 exit 撤销授权。"
       ],
       "operations": [
         {
@@ -294,7 +294,7 @@
       ]
     },
     "run.list": {
-      "summary": "查询站点运行记录。",
+      "summary": "查询站点返回的最近运行，可用 --status 筛选后以 --limit 限制条数。",
       "effect": "read",
       "generation": "default",
       "operations": [
@@ -319,6 +319,138 @@
           "parameters": [
             {
               "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "run.summary": {
+      "summary": "用 --run-id 读取运行摘要、实际精度和尾延迟归因。",
+      "effect": "read",
+      "generation": "manual",
+      "requirements": [
+        "核对运行身份，仅摘录可验证的报告字段，保留缺席和拒绝原因。"
+      ],
+      "operations": [
+        {
+          "id": "getRun",
+          "method": "GET",
+          "path": "/runs/{run_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getArtifactManifest",
+          "method": "GET",
+          "path": "/runs/{run_id}/artifacts",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getArtifact",
+          "method": "GET",
+          "path": "/runs/{run_id}/files/{artifact_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "artifact_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
+    "run.compare": {
+      "summary": "用 --run-id A --against B 并排读取两次已有运行的摘要。",
+      "effect": "read",
+      "generation": "manual",
+      "requirements": [
+        "给出两个不同的运行 ID，按输入顺序返回结果。"
+      ],
+      "operations": [
+        {
+          "id": "getRun",
+          "method": "GET",
+          "path": "/runs/{run_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getArtifactManifest",
+          "method": "GET",
+          "path": "/runs/{run_id}/artifacts",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "bodyRequired": false
+        },
+        {
+          "id": "getArtifact",
+          "method": "GET",
+          "path": "/runs/{run_id}/files/{artifact_id}",
+          "parameters": [
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "artifact_id",
               "in": "path",
               "required": true,
               "schema": {
@@ -552,7 +684,7 @@
       ]
     },
     "artifact.get": {
-      "summary": "读取并验证工件原始字节，保留 64 位计数和时间精度。",
+      "summary": "验证完整工件并无损读取，可用 --pointer 选择字段，--with-source 附带运行 ID、路径和 SHA-256。",
       "effect": "read",
       "generation": "manual",
       "requirements": [

@@ -10,20 +10,13 @@ import type {
   AgentFlowStartRequest,
   AgentFlowStartResponse,
   AgentFlowStatusResponse,
-  AgentIntentRequest,
-  AgentIntentResponse,
   AgentOrchestrationCapabilitySnapshotResponse,
   AgentOrchestrationRunIntakePreviewRequest,
   AgentOrchestrationRunIntakePreviewResponse,
   ApiManifestResponse,
   ApiRun,
   ArtifactManifestResponse,
-  AssistantModelCatalogueResponse,
   AssistantModelDescriptorResponse,
-  AssistantModelPlanRequest,
-  AssistantModelPlanResponse,
-  AssistantModelSelectionRequest,
-  AssistantModelSelectionResponse,
   BatchActionRequest,
   BatchApprovalRequest,
   BatchCreateRequest,
@@ -102,7 +95,6 @@ export const bridgePaths = {
   tracePackages: () => "/trace-packages",
   inspectTracePackage: (packageId: string) => `/trace-packages/${encodeURIComponent(packageId)}/inspect`,
   assistantModelDescriptor: () => "/agent/assistant-model",
-  agentIntent: () => "/agent/intent",
   listOptimizationSessions: () => "/agent/optimization/sessions",
   createOptimizationSession: () => "/agent/optimization/sessions",
   getOptimizationSession: (sessionId: string) => `/agent/optimization/sessions/${encodeURIComponent(sessionId)}`,
@@ -143,12 +135,8 @@ export const bridgePaths = {
   getAgentFlowEvents: (flowId: string) => `/agent/flows/${encodeURIComponent(flowId)}/events`,
   streamAgentFlowEvents: (flowId: string) => `/agent/flows/${encodeURIComponent(flowId)}/events/stream`,
   resumeAgentFlow: (flowId: string) => `/agent/flows/${encodeURIComponent(flowId)}/resume`,
-  assistantModelCatalogue: () => "/agent/assistant-model-catalogue",
   revokeAgentFlowAuthorization: (flowId: string) => `/agent/flows/${encodeURIComponent(flowId)}/authorization/revoke`,
-  selectAssistantModel: () => "/agent/assistant-model-selection",
-  planAgentScenario: () => "/agent/scenario-plan",
-  streamAgentScenarioChat: () => "/agent/scenario-chat",
-  streamAgentResultAnalysis: () => "/agent/result-analysis",
+  streamClaudeCode: () => "/agent/claude-code",
   evidenceAgentCapabilities: () => "/agent/evidence-capabilities",
   agentOrchestrationCapabilities: () => "/agent/orchestration-capabilities",
   previewAgentRunIntake: () => "/agent/run-intake-preview",
@@ -265,14 +253,6 @@ export class GeneratedBridgeClient {
 
   assistantModelDescriptor(): Promise<AssistantModelDescriptorResponse> {
     return this.transport.request<AssistantModelDescriptorResponse>(bridgePaths.assistantModelDescriptor(), {});
-  }
-
-  agentIntent(body: AgentIntentRequest): Promise<AgentIntentResponse> {
-    return this.transport.request<AgentIntentResponse>(bridgePaths.agentIntent(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
   }
 
   listOptimizationSessions(): Promise<OptimizationSessionListResponse> {
@@ -479,10 +459,6 @@ export class GeneratedBridgeClient {
     });
   }
 
-  assistantModelCatalogue(): Promise<AssistantModelCatalogueResponse> {
-    return this.transport.request<AssistantModelCatalogueResponse>(bridgePaths.assistantModelCatalogue(), {});
-  }
-
   revokeAgentFlowAuthorization(
     flowId: string,
     body: AgentFlowRevokeRequest,
@@ -500,22 +476,6 @@ export class GeneratedBridgeClient {
         ...(xTileSimWorkspace ? { "X-TileSim-Workspace": xTileSimWorkspace } : {}),
         ...(xTileSimScopes ? { "X-TileSim-Scopes": xTileSimScopes } : {}),
       },
-      body: JSON.stringify(body),
-    });
-  }
-
-  selectAssistantModel(body: AssistantModelSelectionRequest): Promise<AssistantModelSelectionResponse> {
-    return this.transport.request<AssistantModelSelectionResponse>(bridgePaths.selectAssistantModel(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  }
-
-  planAgentScenario(body: AssistantModelPlanRequest): Promise<AssistantModelPlanResponse> {
-    return this.transport.request<AssistantModelPlanResponse>(bridgePaths.planAgentScenario(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
   }

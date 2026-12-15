@@ -34,6 +34,9 @@ it("opens the correct detail for each topic and restores focus on Escape", async
     await flushPromises();
     const dialog = document.querySelector<HTMLElement>("[role='dialog']");
     expect(dialog?.querySelector("h2")?.textContent).toBe(topic.get("strong").text());
+    expect(dialog?.textContent).not.toMatch(/claude[ -]?code/i);
+    if (topic.text().includes("安装 Skill"))
+      expect(dialog?.textContent).toContain("--base-url " + location.origin + " site doctor");
     if (topic.text().includes("生成提问")) {
       expect(dialog?.querySelector("textarea")).not.toBeNull();
     } else {
@@ -64,6 +67,7 @@ it("copies the visible prompt in the selected language", async () => {
   copy?.click();
   await flushPromises();
   expect(writeText).toHaveBeenCalledWith(dialog.querySelector("blockquote")?.textContent);
+  expect(dialog.querySelector("blockquote")?.textContent).toContain(location.origin);
   expect(dialog.querySelector("[role='status']")?.textContent).toBe("Prompt copied.");
   expect(guide.get("a[download]").attributes("download")).toBe("tilesim-toolkit.zip");
   expect(guide.get("a[download]").attributes("href")).toBe("/downloads/tilesim-toolkit.zip");

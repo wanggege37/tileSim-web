@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { computed, ref, watch } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
 import RecordPager from "../../../components/ui/RecordPager.vue";
@@ -227,7 +228,9 @@ async function load() {
                       <code>{{ label(object(cause).start_time_ps) }}–{{ label(object(cause).end_time_ps) }}</code>
                     </td>
                     <td>
-                      <div>{{ label(object(cause).subsystem) }} · {{ label(object(cause).cause_code) }}</div>
+                      <div>
+                        {{ reportLabel(label(object(cause).subsystem)) }} · {{ label(object(cause).cause_code) }}
+                      </div>
                       <small class="attribution-associations">
                         {{ t("模型调用") }} {{ association(object(cause).model_execution_call_id) }} ·
                         {{ t("执行实例") }} {{ association(object(cause).execution_id) }} · {{ t("KV") }}

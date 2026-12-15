@@ -47,7 +47,6 @@ export {
   useCreateAgentFlowMutation,
   useResumeAgentFlowMutation,
 } from "./queries";
-export { agentFlowStateToTypedBlock } from "./presentation";
 export {
   AGENT_PAGE_DIRECTORY,
   executeAgentNavigation,

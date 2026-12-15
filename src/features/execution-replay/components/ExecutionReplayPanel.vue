@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { routeLocationKey, type LocationQuery } from "vue-router";
 import { OperatorEvidencePanel } from "../../execution-inspector";
 import type { ApiManifestResponse, ArtifactManifestResponse } from "../../../contracts/bridge-api";
@@ -8,14 +8,12 @@ import { useExecutionReplayQuery } from "../queries/useExecutionReplayQuery";
 import { routeStateLabel } from "../model/coverage";
 import { t } from "../../../i18n";
 import { normalizeReplayDocument } from "../model/normalize";
-import { publishPlaybackCursor } from "../model/playback-clock";
 import { nextPlaybackTime, nextStageTime } from "../model/playback";
 import { clampReplaySpeed, DEFAULT_REPLAY_SPEED } from "../model/speed";
 import ReplayControls from "./ReplayControls.vue";
 import ReplayWorkspace from "./ReplayWorkspace.vue";
 import ReplayCoverageState from "./ReplayCoverageState.vue";
 import ReplayLayerSelector from "./ReplayLayerSelector.vue";
-import ReplayProcessFlow from "./ReplayProcessFlow.vue";
 import {
   defaultReplayLayerVisibility,
   replayEventLayer,
@@ -75,9 +73,7 @@ const query = useExecutionReplayQuery({
   runtimeTrace: computed(() => props.inputs.runtime_trace),
 });
 const isPlaying = ref(false);
-// Playback is an inspection aid rather than a wall-clock benchmark. Start at
-// 1/2000 of the simulated timeline so a user can follow an active hop and its
-// payload without having to discover the speed control first.
+const preview = ref(true);
 const speed = ref(DEFAULT_REPLAY_SPEED);
 const cursorPs = ref<string | null>(null);
 const selectedEventId = ref<string | null>(null);
@@ -102,17 +98,11 @@ const layerVisibility = ref<ReplayLayerVisibility>({
   topology: true,
   output: false,
 });
-const reducedMotion = ref(false);
+const motionPreference = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
+const reducedMotion = ref(motionPreference?.matches ?? false);
 let frame: number | null = null;
-let lastFrame = 0;
-// Keep sub-millisecond playback progress between animation frames. Without
-// this remainder, low speeds and short traces can quantize to zero forever
-// (or effectively run at 1x because every frame is rounded up to 1 ms).
-let playbackRemainderMs = 0;
-// Preserve the fractional simulated-picosecond numerator that integer
-// division would otherwise discard on very short traces (for example a
-// 1-ps range). The denominator is the 1000 ms playback second.
-let playbackRemainderNumerator = 0n;
+let lastFrame: number | null = null;
+let remainder = 0n;
 
 const document = computed(() =>
   normalizeReplayDocument({
@@ -145,19 +135,20 @@ const evidenceCount = computed(
     ].filter((item) => item.availability !== "unsupported_schema").length,
 );
 const activeCursor = computed(() => cursorPs.value || document.value.startPs || "0");
-let liveCursor = "0";
+const selectedFragmentId = computed(() =>
+  selectedEventId.value
+    ? document.value.events.find((event) => event.eventId === selectedEventId.value)?.fragmentId
+    : undefined,
+);
+const canStepStage = computed(() =>
+  document.value.stages.some(
+    (stage) => layerVisibility.value[replayStageLayer(stage)] && (stage.timing || stage.pointPs),
+  ),
+);
 
 function writeCursor(value: string | null) {
-  liveCursor = value || "0";
-  playbackRemainderMs = 0;
-  playbackRemainderNumerator = 0n;
-  cursorPs.value = liveCursor;
-  publishPlaybackCursor(liveCursor);
-}
-
-function beadCursor(base: string, span: bigint): string {
-  const micro = BigInt(Math.min(999_999, Math.max(0, Math.floor(playbackRemainderMs * 1_000_000))));
-  return String(BigInt(base) + (span * micro) / 1_000_000_000n);
+  remainder = 0n;
+  cursorPs.value = value || "0";
 }
 const routeHeadline = computed(() => {
   if (document.value.fabricRouteState !== "no_path") return routeStateLabel(document.value.fabricRouteState);
@@ -263,74 +254,39 @@ function resetCursor() {
   selectedStageId.value = null;
 }
 
-function stopFrame() {
+function stopPlayback() {
+  isPlaying.value = false;
   if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
-}
-
-function stopPlayback() {
-  const wasPlaying = isPlaying.value;
-  isPlaying.value = false;
-  stopFrame();
-  if (wasPlaying) {
-    const start = document.value.startPs;
-    const end = document.value.endPs;
-    if (start && end && document.value.hasValidRange) {
-      const span = BigInt(end) - BigInt(start);
-      if (span > 0n) liveCursor = beadCursor(liveCursor, span);
-    }
-    cursorPs.value = liveCursor;
-    publishPlaybackCursor(liveCursor);
-  }
-  lastFrame = 0;
-  playbackRemainderMs = 0;
-  playbackRemainderNumerator = 0n;
+  lastFrame = null;
 }
 
 function tick(now: number) {
   if (!isPlaying.value) return;
-  if (!lastFrame) lastFrame = now;
-  // A suspended tab can deliver a very large delta when it becomes visible
-  // again. Cap one frame so a brief backgrounding does not jump over the
-  // entire trace; the following frames continue from the same cursor.
-  const elapsed = Math.min(250, Math.max(0, now - lastFrame));
+  const { startPs, endPs, hasValidRange } = document.value;
+  if (!startPs || !endPs || !hasValidRange) return stopPlayback();
+  const elapsed = Math.min(250, Math.max(0, now - (lastFrame ?? now)));
   lastFrame = now;
-  const start = document.value.startPs;
-  const end = document.value.endPs;
-  if (!start || !end || !document.value.hasValidRange) {
+  // Scale the elapsed time only. The trace and its fractional carry stay exact,
+  // even on a 1 ps trace or when the absolute timestamp exceeds 2^53.
+  const span = BigInt(endPs) - BigInt(startPs);
+  const rate = preview.value ? 1 / 30 : speed.value;
+  const numerator = span * BigInt(Math.round(elapsed * rate * 1e9)) + remainder;
+  const next = BigInt(activeCursor.value) + numerator / 1_000_000_000_000n;
+  remainder = numerator % 1_000_000_000_000n;
+  if (next >= BigInt(endPs)) {
+    writeCursor(endPs);
     stopPlayback();
     return;
   }
-  const span = BigInt(end) - BigInt(start);
-  // One playback second covers one simulated interval at 1x; all conversion is
-  // display/playback scaling and the original ps value remains lossless.
-  const playbackSpeed = Number.isFinite(speed.value) && speed.value > 0 ? speed.value : DEFAULT_REPLAY_SPEED;
-  const scaledElapsedMs = elapsed * playbackSpeed + playbackRemainderMs;
-  const wholeElapsedMs = Math.floor(scaledElapsedMs);
-  playbackRemainderMs = scaledElapsedMs - wholeElapsedMs;
-  const numerator = span * BigInt(wholeElapsedMs) + playbackRemainderNumerator;
-  const increment = numerator / 1000n;
-  playbackRemainderNumerator = numerator % 1000n;
-  const next = BigInt(liveCursor) + increment;
-  if (next >= BigInt(end)) {
-    writeCursor(end);
-    stopPlayback();
-  } else {
-    const previous = liveCursor;
-    liveCursor = String(next);
-    const bead = beadCursor(liveCursor, span);
-    publishPlaybackCursor(BigInt(bead) > BigInt(end) ? end : bead);
-    // The integer cursor feeds the timeline and readout. It only changes once a
-    // whole scaled millisecond has accumulated, so writing it here does not
-    // re-render the page on every animation frame. The bead uses the published
-    // fractional cursor instead.
-    if (liveCursor !== previous) cursorPs.value = liveCursor;
-    frame = requestAnimationFrame(tick);
-  }
+  cursorPs.value = String(next);
+  frame = requestAnimationFrame(tick);
 }
 
 function togglePlayback() {
-  if (!document.value.startPs || !document.value.endPs || !document.value.hasValidRange) return;
+  if (!document.value.startPs || !document.value.endPs || !document.value.hasValidRange || !playbackTimes.value.length)
+    return;
+  if (reducedMotion.value) return step(1);
   if (isPlaying.value) stopPlayback();
   else {
     // Reaching the end is a normal playback state. Starting playback again
@@ -352,7 +308,13 @@ function step(direction: 1 | -1) {
 
 function stepStage(direction: 1 | -1) {
   stopPlayback();
-  writeCursor(nextStageTime(activeCursor.value, document.value.stages, direction));
+  writeCursor(
+    nextStageTime(
+      activeCursor.value,
+      document.value.stages.filter((stage) => layerVisibility.value[replayStageLayer(stage)]),
+      direction,
+    ),
+  );
 }
 
 const collectiveTimes = computed(() =>
@@ -469,8 +431,18 @@ function selectStage(id: string) {
 }
 
 watch(
-  documentSignature,
-  () => {
+  [documentSignature, query.queryKey, () => query.result.value.loading],
+  ([, key, loading], [, previousKey, wasLoading]) => {
+    // The envelope is visible before the larger replay artifacts arrive. Keep an explicit
+    // stage selection through that single load, never across run, manifest or backend changes.
+    if (
+      wasLoading &&
+      !loading &&
+      key === previousKey &&
+      selectedStageId.value &&
+      document.value.stages.some((stage) => stage.stageId === selectedStageId.value)
+    )
+      return;
     resetCursor();
     applyRouteSeek();
   },
@@ -504,20 +476,28 @@ watch(
 function onLayerVisibility(next: ReplayLayerVisibility) {
   layersCustomized.value = true;
   layerVisibility.value = next;
+  if (!playbackTimes.value.length) stopPlayback();
 }
-function updateSpeed(value: number) {
-  speed.value = clampReplaySpeed(value);
-  // Changing the rate must never create a jump based on elapsed time that was
-  // accumulated under the previous rate. The simulated cursor remains intact;
-  // only the next frame's wall-clock conversion is reset.
-  if (isPlaying.value) {
-    lastFrame = 0;
-    playbackRemainderMs = 0;
-    playbackRemainderNumerator = 0n;
-  }
+function updateSpeed(value: number | null) {
+  preview.value = value === null;
+  if (value !== null) speed.value = clampReplaySpeed(value);
+  lastFrame = null;
 }
 
+function syncMotion() {
+  reducedMotion.value = motionPreference?.matches ?? false;
+  if (reducedMotion.value) stopPlayback();
+}
+function pauseWhenHidden() {
+  if (globalThis.document.hidden) stopPlayback();
+}
+onMounted(() => {
+  motionPreference?.addEventListener?.("change", syncMotion);
+  globalThis.document.addEventListener("visibilitychange", pauseWhenHidden);
+});
 onBeforeUnmount(() => {
+  motionPreference?.removeEventListener?.("change", syncMotion);
+  globalThis.document.removeEventListener("visibilitychange", pauseWhenHidden);
   stopPlayback();
 });
 </script>
@@ -550,12 +530,13 @@ onBeforeUnmount(() => {
       v-if="!concise"
       :is-playing="isPlaying"
       :speed="speed"
+      :preview="preview"
       :can-play="Boolean(document.hasValidRange && document.startPs && document.endPs && playbackTimes.length > 0)"
       :can-step="playbackTimes.length > 0"
-      :can-step-stage="document.stages.some((stage) => Boolean(stage.timing || stage.pointPs))"
+      :can-step-stage="canStepStage"
       :reduced-motion="reducedMotion"
       :cursor-ps="cursorPs"
-      :can-step-collective="document.collective.steps.length > 0"
+      :can-step-collective="collectiveTimes.length > 0"
       @toggle="togglePlayback"
       @reset="resetCursor"
       @previous="step(-1)"
@@ -566,7 +547,7 @@ onBeforeUnmount(() => {
       @next-collective="stepCollective(1)"
       @update:speed="updateSpeed"
     />
-    <ReplayProcessFlow :document="document" :inputs="inputs" />
+
     <details v-if="!concise" class="replay-display-options">
       <summary>显示</summary>
       <ReplayLayerSelector :document="document" :visibility="layerVisibility" @update:visibility="onLayerVisibility" />
@@ -582,7 +563,6 @@ onBeforeUnmount(() => {
       :selected-collective-step-id="selectedCollectiveStepId"
       :selected-stage-id="selectedStageId"
       :visible-layers="layerVisibility"
-      :flow-motion="isPlaying"
       @select-event="selectEvent"
       @select-route="selectRoute"
       @select-fabric-event="selectFabricEvent"
@@ -598,7 +578,7 @@ onBeforeUnmount(() => {
       <summary v-if="!concise">{{ t("算子执行详情") }}</summary>
       <OperatorEvidencePanel
         :concise="true"
-        :fragment-id="document.events.find((e) => e.eventId === selectedEventId)?.fragmentId"
+        :fragment-id="selectedFragmentId"
         :run-id="runId"
         :backend-identity="backendIdentity"
         :schema-set-revision="schemaSetRevision"
@@ -634,5 +614,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   padding: 14px 22px;
+}
+@media (min-width: 881px) and (min-height: 680px) {
+  .replay-controls {
+    position: sticky;
+    top: 66px;
+    z-index: 6;
+    box-shadow: 0 7px 14px -13px color-mix(in srgb, var(--ink) 45%, transparent);
+  }
 }
 </style>

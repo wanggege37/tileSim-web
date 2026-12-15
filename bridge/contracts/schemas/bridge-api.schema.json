@@ -173,15 +173,6 @@
     "agentFlowResumeResponse": {
       "$ref": "agent-flow/resume-response.schema.json"
     },
-    "agentIntentPageEntry": {
-      "$ref": "agent-intent/page-entry.schema.json"
-    },
-    "agentIntentRequest": {
-      "$ref": "agent-intent/request.schema.json"
-    },
-    "agentIntentResponse": {
-      "$ref": "agent-intent/response.schema.json"
-    },
     "operatorExecution": {
       "$ref": "operator-execution.schema.json"
     },

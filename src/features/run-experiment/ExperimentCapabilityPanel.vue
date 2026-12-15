@@ -1,13 +1,15 @@
 <script setup>
+import { ListChecks } from "@lucide/vue";
+import { reportLabel, subsystemLabel } from "../../lib/subsystem-labels";
 import { computed } from "vue";
 import { useI18n } from "../../i18n";
 import InlineHelp from "../../components/InlineHelp.vue";
+import DisclosureSummary from "../../components/ui/DisclosureSummary.vue";
 const props = defineProps({
   capabilities: { type: Object, required: true },
   bridge: { type: Object, required: true },
   surface: { type: Object, required: true },
   manifest: { type: Object, default: null },
-  compact: { type: Boolean, default: false },
   orchestrationCapability: { type: Object, default: null },
 });
 const { t } = useI18n();
@@ -31,6 +33,12 @@ const orchestrationProfileSummary = computed(() =>
   })),
 );
 
+function coverageStatus(status) {
+  if (status === "exposed") return t("已开放参数");
+  if (status === "not_exposed") return t("暂未开放参数");
+  return status;
+}
+
 function shortRevision(value) {
   const text = String(value || t("未知"));
   return text.length > 12 ? text.slice(0, 12) : text;
@@ -42,22 +50,18 @@ function statusClass(value) {
 </script>
 
 <template>
-  <details class="panel form-section capability-panel capability-disclosure">
-    <summary class="form-section-title">
-      <span>{{ t("能力") }}</span>
-      <h2>{{ t("执行依赖与边界") }}</h2>
-      <div class="capability-disclosure-state">
-        <span :class="surface.contractStatus === 'supported' ? 'available' : 'partial'">{{
-          surface.contractStatus
-        }}</span>
-        <span :class="statusClass(identity.execution_ready)">
-          {{ identity.execution_ready ? t("执行就绪") : t("禁止执行") }}
-        </span>
-        <small v-if="unavailableDependencyCount">
-          {{ t("{count} 项扩展能力不可用", { count: unavailableDependencyCount }) }}
-        </small>
-      </div>
-    </summary>
+  <details class="capability-disclosure">
+    <DisclosureSummary :title="t('执行依赖与边界')" :icon="ListChecks">
+      <span v-if="unavailableDependencyCount">{{
+        t("{count} 项扩展能力不可用", { count: unavailableDependencyCount })
+      }}</span>
+      <span v-if="surface.contractStatus !== 'supported'" class="contract-warning">
+        {{ surface.contractStatus === "contract_error" ? t("契约错误，提交已关闭") : t("兼容降级") }}
+      </span>
+      <span class="execution-readiness" :class="statusClass(identity.execution_ready)">
+        {{ identity.execution_ready ? t("执行就绪") : t("禁止执行") }}
+      </span>
+    </DisclosureSummary>
     <div class="capability-disclosure-body">
       <div class="capability-grid">
         <section>
@@ -104,7 +108,7 @@ function statusClass(value) {
           </div>
           <div>
             <dt>descriptor_id</dt>
-            <dd>{{ surface.descriptorId }}</dd>
+            <dd>{{ reportLabel(surface.descriptorId) }}</dd>
           </div>
           <div>
             <dt>descriptor_revision</dt>
@@ -112,11 +116,11 @@ function statusClass(value) {
           </div>
           <div>
             <dt>input_modes</dt>
-            <dd>{{ surface.inputModes.join(" · ") || t("缺失") }}</dd>
+            <dd>{{ surface.inputModes.map(reportLabel).join(" · ") || t("缺失") }}</dd>
           </div>
           <div>
             <dt>design_space_modes</dt>
-            <dd>{{ surface.designSpaceModes.join(" · ") || t("缺失") }}</dd>
+            <dd>{{ surface.designSpaceModes.map(reportLabel).join(" · ") || t("缺失") }}</dd>
           </div>
         </dl>
         <div v-if="surface.contractGaps.length" class="experiment-contract-gaps">
@@ -126,7 +130,10 @@ function statusClass(value) {
         <div class="experiment-contract-gaps">
           <strong>{{ t("参数覆盖") }}</strong>
           <code v-for="item in surface.coverage" :key="item.subsystem">
-            {{ item.subsystem }}={{ item.status }}<template v-if="item.reason"> · {{ item.reason }}</template>
+            {{ subsystemLabel(item.subsystem) }} · {{ coverageStatus(item.status)
+            }}<template v-if="item.reason && item.reason !== 'no_formal_create_run_parameter_surface'">
+              · {{ reportLabel(item.reason) }}</template
+            >
           </code>
         </div>
         <div class="experiment-contract-gaps">
@@ -136,14 +143,14 @@ function statusClass(value) {
           </strong>
           <code v-for="option in surface.fidelityOptions" :key="option.value">
             {{ option.value }}={{ option.available ? "available" : "unavailable"
-            }}<template v-if="option.reason"> · {{ option.reason }}</template>
+            }}<template v-if="option.reason"> · {{ reportLabel(option.reason) }}</template>
           </code>
         </div>
         <div class="experiment-contract-gaps">
           <strong>{{ t("输入来源与允许声明") }}</strong>
           <code v-for="option in surface.sourceModeOptions" :key="option.value">
             {{ option.value }}={{ option.available ? "available" : "unavailable" }} · {{ option.claimScope
-            }}<template v-if="option.reason"> · {{ option.reason }}</template>
+            }}<template v-if="option.reason"> · {{ reportLabel(option.reason) }}</template>
           </code>
         </div>
       </section>

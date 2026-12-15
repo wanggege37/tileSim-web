@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
-import { eventState, stageState } from "../model/playback";
+import { eventState, stageState, formatReportedPicoseconds } from "../model/playback";
 import { relativePercent, eventTime } from "../model/normalize";
 import type {
   ReplayCollectiveStep,
@@ -106,10 +106,8 @@ const untimedCollectiveSteps = computed(() =>
 const isLarge = (length: number) => length > LARGE_MARKER_THRESHOLD;
 const largeTrackState = computed(() => ({
   stages: isLarge(timedStages.value.length || untimedStages.value.length),
-  // Keep the existing compact event track for medium traces, but expose the
-  // complete set in the virtual evidence list. Very large traces skip marker
-  // DOM entirely because a single 8k-event run otherwise freezes playback.
-  events: isLarge(timedEvents.value.length || untimedEvents.value.length),
+  // Point markers become indistinguishable sooner than interval bars.
+  events: timedEvents.value.length > 96 || isLarge(untimedEvents.value.length),
   routes: isLarge(timedRoutes.value.length || untimedRoutes.value.length),
   fabricEvents: isLarge(timedFabricEvents.value.length || untimedFabricEvents.value.length),
   collective: isLarge(timedCollectiveSteps.value.length || untimedCollectiveSteps.value.length),
@@ -200,8 +198,8 @@ const evidenceSummary = computed(() => {
 const selectedEvidenceKey = computed(() => {
   if (props.selectedStageId) return `stage-${props.selectedStageId}`;
   if (props.selectedEventId) return `event-${props.selectedEventId}`;
-  if (props.selectedRouteId) return `route-${props.selectedRouteId}`;
   if (props.selectedFabricEventId) return `fabric-${props.selectedFabricEventId}`;
+  if (props.selectedRouteId) return `route-${props.selectedRouteId}`;
   if (props.selectedCollectiveStepId) return `collective-${props.selectedCollectiveStepId}`;
   return null;
 });
@@ -333,27 +331,20 @@ watch(
     });
   },
 );
-watch(selectedEvidenceIndex, (index) => {
-  if (index < 0) return;
-  largeEvidenceExpanded.value = true;
-  void nextTick(() => {
-    if (!largeListViewport.value) return;
-    const top = index * LARGE_LIST_ROW_HEIGHT;
-    largeListViewport.value.scrollTop = top;
-    largeListScrollTop.value = top;
-  });
-});
-onMounted(() => {
-  const index = selectedEvidenceIndex.value;
-  if (index < 0) return;
-  largeEvidenceExpanded.value = true;
-  void nextTick(() => {
-    if (!largeListViewport.value) return;
-    const top = index * LARGE_LIST_ROW_HEIGHT;
-    largeListViewport.value.scrollTop = top;
-    largeListScrollTop.value = top;
-  });
-});
+watch(
+  selectedEvidenceIndex,
+  (index) => {
+    if (index < 0) return;
+    largeEvidenceExpanded.value = true;
+    void nextTick(() => {
+      if (!largeListViewport.value) return;
+      const top = index * LARGE_LIST_ROW_HEIGHT;
+      largeListViewport.value.scrollTop = top;
+      largeListScrollTop.value = top;
+    });
+  },
+  { immediate: true },
+);
 onBeforeUnmount(() => {
   if (largeListFrame !== null) cancelAnimationFrame(largeListFrame);
 });
@@ -375,9 +366,78 @@ function seek(event: Event) {
   emit("update:cursor", String(BigInt(props.document.startPs) + offset));
 }
 
-function cursorPoint() {
-  return point(props.cursorPs);
+const cursorPoint = computed(() => point(props.cursorPs));
+const stageLayout = computed(() => {
+  const ends: number[] = [];
+  const entries = visibleStages.value.map((stage) => {
+    const start = point(stageCursor(stage));
+    const width = stage.timing ? Math.max(0, point(stage.timing.endPs) - start) : 0;
+    const lane = ends.findIndex((end) => end <= start);
+    const row = lane < 0 ? ends.length : lane;
+    ends[row] = start + Math.max(width, 2);
+    const position = { left: start + "%", top: 7 + row * 33 + "px" };
+    return { stage, position, width: width ? width + "%" : "9px", instant: !width, atEnd: start > 75 };
+  });
+  return { entries, height: ends.length * 33 + 10 + "px" };
+});
+
+// Count recorded starts, keeping the first exact timestamp in each bin for seeks.
+function density(label: string, times: string[]) {
+  const bins = Array.from({ length: 64 }, () => ({ count: 0, first: "" }));
+  const start = BigInt(props.document.startPs || "0");
+  const span = BigInt(props.document.endPs || "0") - start;
+  for (const time of times) {
+    const offset = BigInt(time) - start;
+    const binIndex = Number((offset * BigInt(bins.length)) / span);
+    const bin = bins[Math.min(bins.length - 1, Math.max(0, binIndex))];
+    bin.count++;
+    if (!bin.first || BigInt(time) < BigInt(bin.first)) bin.first = time;
+  }
+  return { label, bins, max: Math.max(1, ...bins.map((bin) => bin.count)) };
 }
+const densityTracks = computed(() => {
+  if (!hasTimelineRange.value) return [];
+  const rows = [];
+  const large = largeTrackState.value;
+  if (showRunTracks.value && large.stages)
+    rows.push(
+      density(
+        "阶段开始",
+        timedStages.value.map((stage) => stageCursor(stage)!),
+      ),
+    );
+  if (showRunTracks.value && large.events)
+    rows.push(
+      density(
+        "运行期事件",
+        timedEvents.value.map((event) => eventTime(event)),
+      ),
+    );
+  if (showFabricTrack.value && large.routes)
+    rows.push(
+      density(
+        "路径开始",
+        timedRoutes.value.map((route) => route.timing!.startPs),
+      ),
+    );
+  if (showFabricTrack.value && large.fabricEvents)
+    rows.push(
+      density(
+        "链路事件",
+        timedFabricEvents.value.map((event) =>
+          event.timing.type === "instant" ? event.timing.atPs : event.timing.startPs,
+        ),
+      ),
+    );
+  if (showCollectiveTrack.value && large.collective)
+    rows.push(
+      density(
+        "集合步骤",
+        timedCollectiveSteps.value.map((step) => step.timing.startPs),
+      ),
+    );
+  return rows.filter((row) => row.bins.some((bin) => bin.count));
+});
 
 function stageCursor(stage: ReplayDocument["stages"][number]): string | null {
   return stage.timing?.startPs || stage.pointPs || null;
@@ -391,41 +451,51 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
 </script>
 
 <template>
-  <div class="replay-timeline" role="region" aria-label="执行回放时间轴" data-help-anchor="replay-timeline">
+  <div
+    class="replay-timeline"
+    :style="{ '--played': cursorPoint + '%' }"
+    role="region"
+    aria-label="执行回放时间轴"
+    data-help-anchor="replay-timeline"
+  >
+    <h2 class="visually-hidden">执行回放时间轴</h2>
     <div v-if="document.hasValidRange && document.startPs && document.endPs" class="replay-timeline__seek">
-      <input
-        type="range"
-        min="0"
-        max="100"
-        step="0.01"
-        :value="cursorPoint()"
-        aria-label="时间游标"
-        :aria-valuetext="`${cursorPs || document.startPs} ps`"
-        @input="seek"
-      />
-      <span>{{ cursorPs || document.startPs }} ps</span>
+      <span>仿真时间</span>
+      <div class="replay-ruler">
+        <input
+          type="range"
+          min="0"
+          max="100"
+          step="0.01"
+          :value="cursorPoint"
+          aria-label="时间游标"
+          :aria-valuetext="`${cursorPs || document.startPs} ps`"
+          @input="seek"
+        />
+        <div class="replay-ruler__labels">
+          <span>{{ formatReportedPicoseconds(document.startPs) }}</span
+          ><span>{{ formatReportedPicoseconds(document.endPs) }}</span>
+        </div>
+      </div>
     </div>
     <p v-else class="replay-timeline__empty">没有合法的全局时间区间；仅显示已报告的点事件和阶段摘要。</p>
     <p v-if="hasLargeEvidence" class="replay-timeline__limit" role="status">
-      {{ evidenceSummary }} · 原始证据未被截断；大数据轨道改用可滚动窗口，逐条证据仍可滚动查看。
+      {{ evidenceSummary }} · 原始证据未被截断。<span v-if="densityTracks.length"
+        >柱高表示各时段的记录数，点击可跳到首条记录。</span
+      >
     </p>
     <div v-if="showRunTracks && visibleStages.length" class="replay-track replay-track--stages">
       <div class="replay-track__label">执行阶段</div>
-      <div class="replay-track__canvas">
-        <template v-for="(stage, stageIndex) in visibleStages" :key="stage.stageId">
+      <div class="replay-track__canvas" :style="{ height: stageLayout.height }">
+        <template v-for="{ stage, position, width, instant, atEnd } in stageLayout.entries" :key="stage.stageId">
           <button
             type="button"
             class="replay-marker replay-marker--stage"
             :class="[
               `replay-marker--${stageState(stage, cursorPs || document.startPs || '0')}`,
-              { 'is-selected': selectedStageId === stage.stageId },
+              { 'is-selected': selectedStageId === stage.stageId, 'is-instant': instant, 'at-end': atEnd },
             ]"
-            :style="{
-              left: `${point(stageCursor(stage), stageIndex, visibleStages.length)}%`,
-              width: stage.timing
-                ? `${Math.max(point(stage.timing.endPs) - point(stage.timing.startPs), 0.5)}%`
-                : undefined,
-            }"
+            :style="{ ...position, width }"
             :aria-pressed="selectedStageId === stage.stageId"
             :aria-label="stage.label"
             :aria-current="selectedStageId === stage.stageId ? 'step' : undefined"
@@ -437,14 +507,12 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
           <span
             class="replay-stage-evidence"
             :class="{ 'is-visible': selectedStageId === stage.stageId }"
-            :style="{
-              left: `${point(stageCursor(stage), stageIndex, visibleStages.length)}%`,
-            }"
+            :style="{ ...position, left: 'clamp(0px, ' + position.left + ', 100% - 124px)' }"
           >
             <ArtifactEvidenceLink :source-path="stage.sourcePath" :label="`${stage.label} 证据`" />
           </span>
         </template>
-        <span class="replay-cursor" :style="{ left: `${cursorPoint()}%` }" aria-hidden="true"></span>
+        <span class="replay-cursor" aria-hidden="true"></span>
       </div>
     </div>
     <div
@@ -494,7 +562,7 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
           <span>{{ event.label }}</span>
           <span class="replay-marker__tooltip">{{ event.detail || event.label }} · {{ eventTime(event) }} ps</span>
         </button>
-        <span class="replay-cursor" :style="{ left: `${cursorPoint()}%` }" aria-hidden="true"></span>
+        <span class="replay-cursor" aria-hidden="true"></span>
       </div>
     </div>
     <div v-if="showRunTracks && visibleRuntimeEvents.length" class="replay-track replay-track--events">
@@ -504,6 +572,7 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
           v-for="(event, eventIndex) in visibleRuntimeEvents"
           :key="event.eventId"
           class="replay-marker replay-marker--event"
+          :data-edge="point(eventTime(event)) > 75 ? 'end' : point(eventTime(event)) < 25 ? 'start' : undefined"
           :class="[
             `replay-marker--${eventState(event, cursorPs || document.startPs || '0')}`,
             { 'is-selected': selectedEventId === event.eventId },
@@ -517,7 +586,7 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
           <span class="replay-marker__dot"></span>
           <span class="replay-marker__tooltip">{{ event.label }} · {{ eventTime(event) }} ps</span>
         </button>
-        <span class="replay-cursor" :style="{ left: `${cursorPoint()}%` }" aria-hidden="true"></span>
+        <span class="replay-cursor" aria-hidden="true"></span>
       </div>
     </div>
     <div
@@ -636,7 +705,7 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
         >
           <span class="replay-marker__dot"></span>
         </button>
-        <span class="replay-cursor" :style="{ left: `${cursorPoint()}%` }" aria-hidden="true"></span>
+        <span class="replay-cursor" aria-hidden="true"></span>
       </div>
     </div>
     <div
@@ -679,7 +748,26 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
         >
           <span>{{ step.collectiveId }} · r{{ step.round }} / c{{ step.chunk }}</span>
         </button>
-        <span class="replay-cursor" :style="{ left: `${cursorPoint()}%` }" aria-hidden="true"></span>
+        <span class="replay-cursor" aria-hidden="true"></span>
+      </div>
+    </div>
+    <div v-for="track in densityTracks" :key="track.label" v-memo="[track]" class="replay-track replay-track--density">
+      <div class="replay-track__label">{{ track.label }}</div>
+      <div class="replay-track__canvas">
+        <div class="replay-density">
+          <button
+            v-for="(bin, index) in track.bins"
+            :key="index"
+            type="button"
+            :disabled="!bin.count"
+            :aria-label="track.label + ' · ' + bin.count + ' 条' + (bin.first ? ' · ' + bin.first + ' ps' : '')"
+            :title="bin.count ? bin.count + ' 条 · ' + formatReportedPicoseconds(bin.first) : '无记录'"
+            @click="emit('update:cursor', bin.first)"
+          >
+            <span v-if="bin.count" :style="{ height: (bin.count * 100) / track.max + '%' }"></span>
+          </button>
+        </div>
+        <span class="replay-cursor" aria-hidden="true"></span>
       </div>
     </div>
     <details
@@ -746,15 +834,109 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
 
 .replay-timeline__seek {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 76px minmax(0, 1fr);
   gap: 12px;
-  align-items: center;
+  align-items: baseline;
   margin-bottom: 16px;
 }
 
 .replay-timeline__seek input {
   width: 100%;
+  margin: 0;
+  cursor: ew-resize;
   accent-color: var(--accent);
+}
+.replay-ruler__labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.replay-density {
+  display: grid;
+  grid-template-columns: repeat(64, minmax(0, 1fr));
+  height: 100%;
+  gap: 1px;
+}
+.replay-density button {
+  display: flex;
+  align-items: end;
+  min-width: 0;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.replay-density button:disabled {
+  cursor: default;
+}
+.replay-density button span {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(var(--accent), color-mix(in srgb, var(--accent) 42%, var(--surface)));
+  transform-origin: bottom;
+  animation: density-rise 520ms var(--ease-emphasized) backwards;
+}
+@keyframes density-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+.replay-density button:is(:hover, :focus-visible) span {
+  background: var(--accent-hover);
+}
+.replay-track--stages .replay-track__canvas::before,
+.replay-track--density .replay-track__canvas::before {
+  display: none;
+}
+.replay-track__canvas::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: var(--played);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: 6px 0 0 6px;
+  pointer-events: none;
+}
+.replay-track--density .replay-cursor::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.replay-marker--stage.is-instant {
+  border-radius: 5px;
+  margin-left: -5px;
+  background: var(--accent);
+  overflow: visible;
+}
+.replay-marker--stage.is-instant span {
+  position: absolute;
+  top: 0;
+  left: 10px;
+  color: var(--ink-soft);
+  line-height: 17px;
+  background: var(--surface-subtle);
+  border-radius: 4px;
+  max-width: min(90px, 21vw);
+  font-size: 11px;
+}
+.replay-marker--stage.at-end span {
+  left: auto;
+  right: 10px;
+}
+.replay-track--stages {
+  max-height: 340px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-inline: 7px;
+  margin-inline: -7px;
 }
 
 .replay-timeline__seek span {
@@ -770,10 +952,11 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
 
 .replay-track {
   display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
-  min-height: 68px;
+  min-height: 60px;
+  padding: 7px 0;
 }
 
 .replay-track__label {
@@ -804,7 +987,7 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
   height: 27px;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--ink);
   background: var(--accent-soft);
   cursor: pointer;
@@ -826,8 +1009,8 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
 .replay-marker--stage span {
   display: block;
   overflow: hidden;
-  padding: 4px 6px;
-  font-size: 10px;
+  padding: 4px 8px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -879,8 +1062,8 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
 
 .replay-marker--active {
   box-shadow:
-    0 0 0 2px var(--ink),
-    0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent);
+    0 0 0 1px var(--accent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
   opacity: 1;
 }
 
@@ -901,9 +1084,10 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 50%;
+  overflow-wrap: anywhere;
   display: none;
   width: max-content;
-  max-width: 220px;
+  max-width: min(200px, 36vw);
   padding: 5px 7px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
@@ -915,6 +1099,12 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
   z-index: 3;
 }
 
+.replay-marker[data-edge="end"] .replay-marker__tooltip {
+  transform: translateX(-100%);
+}
+.replay-marker[data-edge="start"] .replay-marker__tooltip {
+  transform: none;
+}
 .replay-marker:hover .replay-marker__tooltip,
 .replay-marker:focus-visible .replay-marker__tooltip {
   display: block;
@@ -922,6 +1112,7 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
 
 .replay-cursor {
   position: absolute;
+  left: var(--played);
   top: -5px;
   bottom: -5px;
   width: 2px;
@@ -1126,23 +1317,22 @@ function activateStage(stage: ReplayDocument["stages"][number]) {
 }
 .replay-stage-evidence {
   position: absolute;
-  top: -21px;
-  left: 0;
-  z-index: 2;
+  z-index: 3;
+  max-width: 124px;
+  margin-top: 1px;
+  border-radius: 5px;
   visibility: hidden;
-  pointer-events: none;
+  background: var(--surface);
   white-space: nowrap;
 }
-.replay-marker--stage:hover + .replay-stage-evidence,
-.replay-marker--stage:focus-visible + .replay-stage-evidence,
-.replay-stage-evidence.is-visible {
+.replay-marker--stage:is(:hover, :focus-visible) + .replay-stage-evidence,
+.replay-stage-evidence:is(.is-visible, :hover, :focus-within) {
   visibility: visible;
-  pointer-events: auto;
 }
 
 .replay-untimed {
   display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
   margin-top: 4px;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { RouterLink, routeLocationKey, type LocationQuery } from "vue-router";
 import type { ApiManifestResponse, ArtifactManifestResponse } from "../../../contracts/bridge-api";
@@ -144,57 +144,68 @@ const segments = computed(() =>
       };
     }),
 );
-const activeIndex = computed(() => filtered.value.findIndex((row) => row.id === activeStep.value?.id));
-const playFraction = ref(0);
+const motionPreference = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
+const reducedMotion = ref(motionPreference?.matches ?? false);
 const playing = ref(false);
+const localCursor = ref<bigint | null>(null);
+const cursor = computed(() => localCursor.value ?? BigInt(windowStart.value));
+const playFraction = computed(() => timeRatio(String(cursor.value)) / 100);
 let playFrame = 0;
 let playStarted = 0;
-const activeStep = computed(() => {
-  const cursor = BigInt(windowStart.value) + (windowSpan.value * BigInt(Math.round(playFraction.value * 1000))) / 1000n;
-  return (
-    filtered.value.find((row) => row.startPs && row.endPs && cursor >= BigInt(row.startPs) && cursor <= BigInt(row.endPs)) ||
-    filtered.value.find((row) => row.startPs && BigInt(row.startPs) >= cursor) ||
-    filtered.value.at(-1) ||
-    null
-  );
-});
-const cursorLabel = computed(() => {
-  if (!activeStep.value) return "";
-  const cursor = BigInt(windowStart.value) + (windowSpan.value * BigInt(Math.round(playFraction.value * 1000))) / 1000n;
-  return `${cursor.toString()} ps`;
-});
+let playOrigin = 0n;
+function inProgress(row: OperatorEvidence) {
+  return row.startPs && row.endPs && cursor.value >= BigInt(row.startPs) && cursor.value < BigInt(row.endPs);
+}
+const activeStep = computed(() => segments.value.find((segment) => inProgress(segment.row))?.row);
+const cursorLabel = computed(() => String(cursor.value) + " ps");
 function stopPlay() {
   playing.value = false;
   if (playFrame) cancelAnimationFrame(playFrame);
   playFrame = 0;
 }
 function playLoop(now: number) {
-  const fraction = Math.min(1, (now - playStarted) / 8000);
-  playFraction.value = fraction;
-  if (fraction >= 1) {
-    stopPlay();
-    return;
-  }
+  if (!playing.value) return;
+  const elapsed = BigInt(Math.max(0, Math.round((now - playStarted) * 1000)));
+  const next = playOrigin + (windowSpan.value * elapsed) / 8_000_000n;
+  const end = BigInt(windowEnd.value);
+  localCursor.value = next < end ? next : end;
+  if (next >= end) return stopPlay();
   playFrame = requestAnimationFrame(playLoop);
 }
 function togglePlay() {
-  if (playing.value) {
-    stopPlay();
+  if (playing.value) return stopPlay();
+  if (reducedMotion.value) {
+    const next = segments.value.find((segment) => BigInt(segment.row.startPs!) > cursor.value);
+    if (next) seekSegment(next.row);
+    else localCursor.value = cursor.value === BigInt(windowEnd.value) ? null : BigInt(windowEnd.value);
     return;
   }
-  if (playFraction.value >= 1) playFraction.value = 0;
+  if (cursor.value >= BigInt(windowEnd.value)) localCursor.value = null;
   playing.value = true;
-  playStarted = performance.now() - playFraction.value * 8000;
+  playStarted = performance.now();
+  playOrigin = cursor.value;
   playFrame = requestAnimationFrame(playLoop);
 }
 function seekSegment(row: OperatorEvidence) {
   stopPlay();
   chosen.value = row.id;
   if (!row.startPs) return;
-  playFraction.value = timeRatio(row.startPs) / 100;
+  localCursor.value = BigInt(row.startPs);
   emit("seek", row.startPs);
 }
-onBeforeUnmount(stopPlay);
+function syncMotion() {
+  reducedMotion.value = motionPreference?.matches ?? false;
+  if (reducedMotion.value || document.hidden) stopPlay();
+}
+onMounted(() => {
+  motionPreference?.addEventListener?.("change", syncMotion);
+  document.addEventListener("visibilitychange", syncMotion);
+});
+onBeforeUnmount(() => {
+  motionPreference?.removeEventListener?.("change", syncMotion);
+  document.removeEventListener("visibilitychange", syncMotion);
+  stopPlay();
+});
 function stepLabel(row: OperatorEvidence) {
   const selection = row.attributes.source_selection_id;
   if (typeof selection === "string" && selection) return selection;
@@ -228,7 +239,7 @@ watch(
 watch(filter, () => {
   page.value = 0;
   stopPlay();
-  playFraction.value = 0;
+  localCursor.value = null;
 });
 watch(
   () => props.concise || props.compact,
@@ -239,6 +250,8 @@ watch(
 watch(
   () => props.runId,
   () => {
+    stopPlay();
+    localCursor.value = null;
     chosen.value = typeof route.query.fragment === "string" ? route.query.fragment : "";
     page.value = 0;
   },
@@ -380,24 +393,39 @@ const deviceHostEvidence = computed(() => {
       </p>
       <figure v-if="concise" class="kernel-replay" aria-label="Kernel 仿真回放">
         <div class="kernel-replay__now">
-          <button type="button" @click="togglePlay">{{ playing ? "暂停" : "播放" }}</button>
+          <button
+            type="button"
+            class="button button--primary"
+            :aria-pressed="playing"
+            :disabled="!segments.length"
+            @click="togglePlay"
+          >
+            {{ playing ? "暂停" : reducedMotion ? "下一步" : "播放" }}
+          </button>
           <div>
-            <p>正在执行</p>
+            <p>{{ activeStep ? "正在执行" : cursor >= BigInt(windowEnd) ? "回放结束" : "当前无执行记录" }}</p>
             <strong>{{ activeStep ? stepLabel(activeStep) : "—" }}</strong>
-            <span v-if="activeStep">{{ activeStep.startPs }} → {{ activeStep.endPs }} ps · {{ durationPs(activeStep) }}</span>
+            <span v-if="activeStep"
+              >{{ activeStep.startPs }} → {{ activeStep.endPs }} ps · {{ durationPs(activeStep) }}</span
+            >
           </div>
           <span class="kernel-replay__cursor">{{ cursorLabel }}</span>
         </div>
         <div class="kernel-replay__track">
+          <span
+            class="kernel-replay__progress"
+            :style="{ transform: 'scaleX(' + playFraction + ')' }"
+            aria-hidden="true"
+          ></span>
           <button
-            v-for="(segment, index) in segments"
+            v-for="segment in segments"
             :key="segment.row.id"
             type="button"
             class="kernel-replay__segment"
             :class="{
               'is-kernel': segment.kernel,
-              'is-active': activeStep?.id === segment.row.id,
-              'is-past': index < activeIndex,
+              'is-active': inProgress(segment.row),
+              'is-past': cursor >= BigInt(segment.row.endPs!),
             }"
             :style="{ left: `${segment.left}%`, width: `${segment.width}%` }"
             :aria-label="`${stepLabel(segment.row)} · ${durationPs(segment.row)}`"
@@ -412,12 +440,12 @@ const deviceHostEvidence = computed(() => {
         </div>
         <ol class="kernel-replay__story">
           <li
-            v-for="(segment, index) in segments"
+            v-for="segment in segments"
             :key="segment.row.id"
             :class="{
-              'is-current': activeStep?.id === segment.row.id,
+              'is-current': inProgress(segment.row),
               'is-kernel': segment.kernel,
-              'is-past': index < activeIndex,
+              'is-past': cursor >= BigInt(segment.row.endPs!),
             }"
           >
             <button type="button" @click="seekSegment(segment.row)">{{ stepLabel(segment.row) }}</button>
@@ -599,12 +627,25 @@ const deviceHostEvidence = computed(() => {
   gap: 16px;
   align-items: center;
 }
-.kernel-replay__now button {
-  padding: 6px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control, 6px);
-  background: var(--control-bg);
-  color: inherit;
+.kernel-replay__now {
+  min-height: 84px;
+}
+.kernel-replay__now > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kernel-replay__cursor {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .kernel-replay__now {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+  .kernel-replay__cursor {
+    grid-column: 1/-1;
+  }
 }
 .kernel-replay__now p {
   margin: 0;
@@ -654,23 +695,12 @@ const deviceHostEvidence = computed(() => {
   border-radius: 6px;
   background: var(--surface-subtle, var(--line));
 }
-.kernel-replay__segment span {
-  display: block;
-  overflow: hidden;
-  color: var(--surface);
-  font-size: 11px;
-  line-height: 28px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.kernel-replay__flag {
+.kernel-replay__progress {
   position: absolute;
-  bottom: calc(100% + 6px);
-  color: var(--accent);
-  font-size: 12px;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  pointer-events: none;
+  inset: 0;
+  transform-origin: left;
+  border-radius: inherit;
+  background: var(--accent-soft);
 }
 .kernel-replay__axis {
   display: flex;
@@ -678,15 +708,13 @@ const deviceHostEvidence = computed(() => {
   margin-top: 6px;
   color: var(--muted);
 }
-.kernel-replay__playhead {
-  z-index: 1;
-}
+
 .kernel-replay__segment {
   position: absolute;
   top: 12px;
   height: 28px;
-  padding: 0 6px;
   padding: 0;
+  cursor: pointer;
   border: 0;
   border-radius: 3px;
   background: var(--ink);
@@ -702,10 +730,12 @@ const deviceHostEvidence = computed(() => {
 }
 .kernel-replay__segment.is-active {
   opacity: 1;
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .kernel-replay__playhead {
+  z-index: 1;
   position: absolute;
   top: 0;
   width: 2px;

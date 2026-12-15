@@ -1,3 +1,4 @@
+import { reportLabel } from "../../lib/subsystem-labels";
 import { t } from "../../i18n";
 import type { ExecutionLayer, LayerId } from "./model/types";
 
@@ -519,7 +520,9 @@ export function semanticFieldPresentation(field: string, raw: unknown): Semantic
     fieldDescription: definition ? t(definition.description) : t("未知字段，保留原字段名。"),
     ...value,
     reportedLabel:
-      !value.knownValue && raw != null && raw !== "" ? `${value.valueLabel} (${value.value})` : value.valueLabel,
+      !value.knownValue && raw != null && raw !== ""
+        ? `${value.valueLabel} (${reportLabel(value.value)})`
+        : value.valueLabel,
     technicalText: t("技术字段：{field} = {value}", { field, value: value.value }),
     knownField: Boolean(definition),
   };
@@ -532,9 +535,10 @@ export function semanticValuePresentation(raw: unknown) {
 export function backendExplanationPresentation(raw: string | null | undefined): BackendExplanationPresentation {
   if (!raw) return { label: t("后端说明"), text: t("本次报告没有提供说明。"), raw: null, mapped: true };
   const mapped = backendExplanationCopy[raw];
+  const text = reportLabel(raw);
   return mapped
     ? { label: t("后端说明"), text: t(mapped), raw, mapped: true }
-    : { label: t("后端原始说明"), text: raw, raw, mapped: false };
+    : { label: text === raw ? t("后端原始说明") : t("后端说明"), text, raw, mapped: false };
 }
 
 export function executionLayerName(id: string | undefined) {

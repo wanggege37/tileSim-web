@@ -17,14 +17,7 @@ import InlineHelp from "../../components/InlineHelp.vue";
 import TopologyDeviceProperties from "./TopologyDeviceProperties.vue";
 import DeviceInventoryForm from "./DeviceInventoryForm.vue";
 import TopologyLinkProperties from "./TopologyLinkProperties.vue";
-import bridgeIllustration from "../../assets/topology-nodes/bridge.png";
-import cpuHostIllustration from "../../assets/topology-nodes/cpu-host.png";
-import gpuIllustration from "../../assets/topology-nodes/gpu.png";
-import nicIllustration from "../../assets/topology-nodes/nic.png";
-import routerIllustration from "../../assets/topology-nodes/router.png";
-import storageIllustration from "../../assets/topology-nodes/storage.png";
-import switchIllustration from "../../assets/topology-nodes/switch.png";
-import unknownIllustration from "../../assets/topology-nodes/unknown.png";
+import { topologyIllustration, topologyIllustrationBounds } from "./topology-illustration";
 import { moduleBindingFields, moduleBindingOverrideFields, type SchemaFieldMeta } from "./input-schema-meta";
 import {
   addModuleBinding,
@@ -48,12 +41,7 @@ import {
   type TopologyDocument,
   type TopologyLink,
 } from "./topology-graph";
-import {
-  topologyNodeCategory,
-  topologyNodeLabel,
-  topologyNodeType,
-  type TopologyNodeType,
-} from "./topology-node-types";
+import { topologyNodeCategory, topologyNodeLabel, type TopologyNodeType } from "./topology-node-types";
 import {
   decideTopologyConnection,
   superNodeForDevice,
@@ -97,6 +85,7 @@ const envelope = ref<Record<string, unknown> | null>(parsed.value.envelope);
 const selectedLink = ref<number | null>(null);
 const selectedDeviceId = ref<string | null>(null);
 const pendingConnection = ref<string | null>(null);
+const hoveredDeviceId = ref<string | null>(null);
 const pendingTargetId = ref<string | null>(null);
 const drag = ref<{
   id: string;
@@ -108,10 +97,10 @@ const drag = ref<{
   startX: number;
   startY: number;
   moved: boolean;
-  targetId: string | null;
 } | null>(null);
 const positions = ref<Record<string, { x: number; y: number }>>({});
 const arrangementApplied = ref(false);
+let manuallyPositioned = false;
 const arrangementSignature = ref("");
 const editorRegion = ref<HTMLElement | null>(null);
 const fullscreenSupported = ref(false);
@@ -134,23 +123,16 @@ const DEVICE_Y_GAP = 110;
 const ARRANGEMENT_DEVICE_Y_GAP = 132;
 const ARRANGEMENT_GROUP_ROW_GAP = 72;
 const ARRANGEMENT_CARD_HEIGHT = 86;
-const ARRANGEMENT_INNER_X_GAP = 144;
-const ARRANGEMENT_ROW_GAP = 48;
-const ARRANGEMENT_SIDE_INSET = 48;
+const ARRANGEMENT_INNER_X_GAP = 184;
+const ARRANGEMENT_ROW_GAP = 128;
+const ARRANGEMENT_SIDE_INSET = 32;
 const NODE_HALF_WIDTH = 58;
 const NODE_HALF_HEIGHT = 36;
 const GROUP_PADDING_X = 68;
 const GROUP_PADDING_TOP = 78;
 const GROUP_PADDING_BOTTOM = 54;
-const topologyIllustrations: Record<string, string> = {
-  bridge: bridgeIllustration,
-  cpu: cpuHostIllustration,
-  gpu: gpuIllustration,
-  nic: nicIllustration,
-  router: routerIllustration,
-  storage: storageIllustration,
-  switch: switchIllustration,
-};
+const GROUP_HEIGHT = 160;
+const PAIR_GROUP_HEIGHT = 186;
 const graph = computed(() => parsed.value.document);
 const links = computed(() => graph.value?.links || []);
 const domains = computed(() => graph.value?.domains || []);
@@ -195,7 +177,10 @@ const superNodeBounds = computed(() =>
         x: minX - GROUP_PADDING_X,
         y: minY - GROUP_PADDING_TOP,
         width: Math.max(200, maxX - minX + GROUP_PADDING_X * 2),
-        height: Math.max(160, maxY - minY + GROUP_PADDING_TOP + GROUP_PADDING_BOTTOM),
+        height: Math.max(
+          node.devices.length === 2 ? PAIR_GROUP_HEIGHT : GROUP_HEIGHT,
+          maxY - minY + GROUP_PADDING_TOP + GROUP_PADDING_BOTTOM,
+        ),
       };
     })
     .filter((bounds): bounds is { node: TopologySuperNode; x: number; y: number; width: number; height: number } =>
@@ -232,12 +217,14 @@ const arrangementGroups = computed(() =>
   domainComponents.value.map((devicesInGroup) => {
     const columns = groupColumns(devicesInGroup.length);
     const rows = Math.max(1, Math.ceil(devicesInGroup.length / columns));
+    const spacing = devicesInGroup.length === 2 ? 158 : ARRANGEMENT_INNER_X_GAP;
     return {
       devices: devicesInGroup,
       columns,
       rows,
-      width: (columns - 1) * ARRANGEMENT_INNER_X_GAP + 124,
-      height: (rows - 1) * ARRANGEMENT_DEVICE_Y_GAP + ARRANGEMENT_CARD_HEIGHT,
+      spacing,
+      width: (columns - 1) * spacing + 124,
+      height: (rows - 1) * ARRANGEMENT_DEVICE_Y_GAP + (devicesInGroup.length === 2 ? 134 : ARRANGEMENT_CARD_HEIGHT),
     };
   }),
 );
@@ -266,22 +253,25 @@ const deviceColumns = computed(() =>
   ),
 );
 const deviceRows = computed(() => Math.max(1, Math.ceil(devices.value.length / deviceColumns.value)));
+const singleRowLayout = computed(
+  () =>
+    arrangementApplied.value &&
+    arrangementRows.value.length === 1 &&
+    arrangementGroups.value.every((group) => group.rows === 1),
+);
 const defaultCanvasHeight = computed(() =>
   Math.max(240, DEVICE_Y_START + Math.max(0, deviceRows.value - 1) * DEVICE_Y_GAP + 145),
 );
-const arrangedCanvasHeight = computed(() =>
-  Math.max(
-    240,
-    links.value.length
-      ? Math.max(...Object.values(positions.value).map((position) => position.y), DEVICE_Y_START) + 92
-      : DEVICE_Y_START +
-          arrangementRows.value.reduce(
-            (height, row) => height + Math.max(...row.map((group) => group.height)) + ARRANGEMENT_GROUP_ROW_GAP,
-            0,
-          ) +
-          44,
-  ),
-);
+// A local drag or a link edit must not shift the coordinate system mid-gesture.
+const arrangedCanvasHeight = computed(() => {
+  if (singleRowLayout.value) {
+    const hasPair = arrangementGroups.value.some((group) => group.devices.length === 2);
+    return (DEVICE_Y_START - GROUP_PADDING_TOP) * 2 + (hasPair ? PAIR_GROUP_HEIGHT : GROUP_HEIGHT);
+  }
+  const rows = arrangementRows.value;
+  const contentHeight = rows.reduce((height, row) => height + Math.max(...row.map((group) => group.height)), 0);
+  return Math.max(240, DEVICE_Y_START + contentHeight + Math.max(0, rows.length - 1) * ARRANGEMENT_GROUP_ROW_GAP + 30);
+});
 const canvasHeight = computed(() =>
   arrangementApplied.value ? arrangedCanvasHeight.value : defaultCanvasHeight.value,
 );
@@ -297,19 +287,13 @@ const WORKSPACE_HEIGHT = 520;
 // The SVG viewport stays fixed while the scene can extend beyond it. That is
 // what makes the workspace effectively infinite: large layouts are explored by
 // panning instead of shrinking the whole graph to fit.
-const viewBoxHeight = computed(() => Math.max(WORKSPACE_HEIGHT, canvasHeight.value));
+const viewBoxHeight = computed(() => (singleRowLayout.value ? 340 : Math.max(WORKSPACE_HEIGHT, canvasHeight.value)));
 const sceneOffsetY = computed(() => Math.max(0, (viewBoxHeight.value - canvasHeight.value) / 2));
 const sceneTransform = computed(() => {
   const centerX = CANVAS_WIDTH / 2;
   const centerY = canvasHeight.value / 2;
   return `translate(${pan.value.x} ${pan.value.y + sceneOffsetY.value}) translate(${centerX} ${centerY}) scale(${zoom.value}) translate(${-centerX} ${-centerY})`;
 });
-const canvasStyle = computed(() => ({
-  width: "100%",
-  minWidth: "0",
-  height: "100%",
-  minHeight: "0",
-}));
 
 function syncFullscreenState() {
   isFullscreen.value = document.fullscreenElement === editorRegion.value;
@@ -356,6 +340,7 @@ function clearCanvas() {
   pendingConnection.value = null;
   positions.value = {};
   arrangementApplied.value = false;
+  manuallyPositioned = false;
   arrangementSignature.value = "";
   resetView();
   emit("device-count-change", { ids: [] });
@@ -391,11 +376,7 @@ function layoutSignature(document: TopologyDocument) {
     .map((domain) => `${domain.domain_id}:${domain.domain_type}:${[...domain.member_devices].sort().join(",")}`)
     .sort()
     .join("|");
-  const linkSignature = (document.links || [])
-    .map((link) => `${link.src_device}:${link.dst_device}:${link.domain_id}`)
-    .sort()
-    .join("|");
-  return `${deviceSignature}||${domainSignature}||${linkSignature}`;
+  return `${deviceSignature}||${domainSignature}`;
 }
 
 function columnX(index: number, columns: number) {
@@ -423,7 +404,7 @@ function resetPositions(items: TopologyDevice[]) {
   positions.value = next;
 }
 function arrangeByDomain() {
-  if (props.readOnly || !devices.value.length) return;
+  if (!devices.value.length) return;
   const next: Record<string, { x: number; y: number }> = {};
   let groupStartY = DEVICE_Y_START;
   arrangementRows.value.forEach((row) => {
@@ -435,7 +416,7 @@ function arrangeByDomain() {
         const column = memberIndex % group.columns;
         const deviceRow = Math.floor(memberIndex / group.columns);
         next[device.device_id] = {
-          x: groupCenterX + (column - (group.columns - 1) / 2) * ARRANGEMENT_INNER_X_GAP,
+          x: groupCenterX + (column - (group.columns - 1) / 2) * group.spacing,
           y: groupStartY + deviceRow * ARRANGEMENT_DEVICE_Y_GAP,
         };
       });
@@ -445,6 +426,7 @@ function arrangeByDomain() {
   });
   positions.value = next;
   arrangementApplied.value = true;
+  manuallyPositioned = false;
   if (graph.value) arrangementSignature.value = layoutSignature(graph.value);
   pendingConnection.value = null;
 }
@@ -461,11 +443,13 @@ watch(
         arrangementApplied.value = false;
         arrangementSignature.value = "";
       }
-      const physicalGroupCount = new Set(next.document.devices.map((device) => device.group_id).filter(Boolean)).size;
-      const shouldArrange =
-        !Object.keys(positions.value).length && next.document.devices.length > 0 && physicalGroupCount > 1;
-      resetPositions(next.document.devices);
-      if (shouldArrange) arrangeByDomain();
+      // Unassigned devices such as switches need their own space outside the compute groups.
+      if (domainComponents.value.length > 1 && !manuallyPositioned && !arrangementApplied.value) {
+        arrangeByDomain();
+      } else {
+        resetPositions(next.document.devices);
+      }
+      if (!next.document.devices.length) manuallyPositioned = false;
       if (selectedLink.value !== null && !next.document.links?.[selectedLink.value]) selectedLink.value = null;
       if (
         selectedDeviceId.value &&
@@ -478,6 +462,7 @@ watch(
       selectedDeviceId.value = null;
       positions.value = {};
       arrangementApplied.value = false;
+      manuallyPositioned = false;
       arrangementSignature.value = "";
     }
   },
@@ -535,36 +520,12 @@ function graphPoint(event: PointerEvent) {
     y: (p.y - pan.value.y - sceneOffsetY.value - centerY) / zoom.value + centerY,
   };
 }
-function deviceAtPoint(event: PointerEvent, excludeId = "") {
-  const p = graphPoint(event);
+function deviceAtPoint(p: { x: number; y: number }, excludeId = "") {
   return devices.value.find((device) => {
     if (device.device_id === excludeId) return false;
     const position = positions.value[device.device_id];
     return position && Math.abs(p.x - position.x) <= NODE_HALF_WIDTH && Math.abs(p.y - position.y) <= NODE_HALF_HEIGHT;
   });
-}
-function deviceAtClientPoint(event: PointerEvent, excludeId = "") {
-  const nodes = [...(editorRegion.value?.querySelectorAll<SVGRectElement>(".topology-device__hit-area") || [])];
-  const entries = nodes
-    .map((node, index) => ({ node, device: devices.value[index] }))
-    .filter(({ device }) => device && device.device_id !== excludeId)
-    .map(({ node, device }) => {
-      const box = node.getBoundingClientRect();
-      return {
-        device,
-        box,
-        distance: Math.hypot(event.clientX - (box.left + box.width / 2), event.clientY - (box.top + box.height / 2)),
-      };
-    })
-    .sort((left, right) => left.distance - right.distance);
-  const nearest = entries[0];
-  if (!nearest) return undefined;
-  const inside =
-    event.clientX >= nearest.box.left - 8 &&
-    event.clientX <= nearest.box.right + 8 &&
-    event.clientY >= nearest.box.top - 8 &&
-    event.clientY <= nearest.box.bottom + 8;
-  return inside || nearest.distance < 90 ? nearest.device : undefined;
 }
 function svgForEvent(event: PointerEvent) {
   const current = event.currentTarget as SVGElement | null;
@@ -597,6 +558,7 @@ function startNode(event: PointerEvent, device: TopologyDevice) {
   event.preventDefault();
   const p = graphPoint(event);
   const position = positions.value[device.device_id] || p;
+  hoveredDeviceId.value = null;
   if (!pendingConnection.value) pendingConnection.value = device.device_id;
   pendingTargetId.value = null;
   drag.value = {
@@ -609,7 +571,6 @@ function startNode(event: PointerEvent, device: TopologyDevice) {
     startX: p.x,
     startY: p.y,
     moved: false,
-    targetId: null,
   };
   captureDragPointer(event);
 }
@@ -626,9 +587,9 @@ function moveNode(event: PointerEvent) {
   if (!drag.value) return;
   if (drag.value.pointerId !== event.pointerId) return;
   const p = graphPoint(event);
-  const target = deviceAtPoint(event, drag.value.id) || deviceAtClientPoint(event, drag.value.id);
+  const target = deviceAtPoint(p, drag.value.id);
   if (target) {
-    drag.value.targetId = target.device_id;
+    if (pendingTargetId.value === target.device_id) return;
     pendingTargetId.value = target.device_id;
     positions.value = {
       ...positions.value,
@@ -636,7 +597,6 @@ function moveNode(event: PointerEvent) {
     };
     return;
   }
-  drag.value.targetId = null;
   pendingTargetId.value = null;
   if (!drag.value.moved && Math.hypot(p.x - drag.value.startX, p.y - drag.value.startY) < 5) return;
   drag.value.moved = true;
@@ -672,7 +632,7 @@ function endNode(event: PointerEvent, target: TopologyDevice) {
   }
   if (drag.value && drag.value.pointerId !== event.pointerId) return;
   const source = pendingConnection.value || drag.value?.id;
-  const pointerTarget = deviceAtClientPoint(event, source)?.device_id || null;
+  const pointerTarget = deviceAtPoint(graphPoint(event), source)?.device_id || null;
   const capturedTarget =
     (pendingTargetId.value && pendingTargetId.value !== source ? pendingTargetId.value : null) || pointerTarget;
   if (source && capturedTarget && drag.value?.moved) {
@@ -690,9 +650,12 @@ function endNode(event: PointerEvent, target: TopologyDevice) {
       };
     }
     completeConnection(source, target.device_id);
-  } else if (!drag.value?.moved && source === target.device_id) pendingConnection.value = null;
+  } else if (drag.value?.moved) {
+    manuallyPositioned = true;
+  } else if (source === target.device_id) pendingConnection.value = null;
   releaseDragPointer(event);
   drag.value = null;
+  pendingTargetId.value = null;
 }
 function endCanvasPointer(event: PointerEvent) {
   if (panDrag.value) {
@@ -703,10 +666,10 @@ function endCanvasPointer(event: PointerEvent) {
   }
   if (drag.value && drag.value.pointerId !== event.pointerId) return;
   const source = pendingConnection.value || drag.value?.id;
-  const targetId = drag.value?.targetId || pendingTargetId.value;
+  const targetId = pendingTargetId.value;
   const target = targetId
     ? devices.value.find((device) => device.device_id === targetId)
-    : deviceAtPoint(event, drag.value?.id) || deviceAtClientPoint(event, drag.value?.id);
+    : deviceAtPoint(graphPoint(event), drag.value?.id);
   if (source && target && source !== target.device_id) {
     if (drag.value?.moved) {
       positions.value = {
@@ -715,7 +678,10 @@ function endCanvasPointer(event: PointerEvent) {
       };
     }
     completeConnection(source, target.device_id);
-  } else if (drag.value?.moved || !drag.value) pendingConnection.value = null;
+  } else if (drag.value?.moved || !drag.value) {
+    if (drag.value?.moved) manuallyPositioned = true;
+    pendingConnection.value = null;
+  }
   releaseDragPointer(event);
   drag.value = null;
   pendingTargetId.value = null;
@@ -736,9 +702,50 @@ function cancelDrag(event: PointerEvent) {
   releaseDragPointer(event);
   drag.value = null;
 }
+function connectionIndex(source: string, target: string) {
+  return links.value.findIndex(
+    (link) =>
+      (link.src_device === source && link.dst_device === target) ||
+      (link.src_device === target && link.dst_device === source),
+  );
+}
+const preview = computed(() => {
+  const sourceId = pendingConnection.value;
+  const targetId = pendingTargetId.value;
+  if (!sourceId || !targetId || sourceId === targetId) return null;
+  const source = positions.value[sourceId];
+  const target = positions.value[targetId];
+  if (!source || !target) return null;
+  const decision = decideTopologyConnection(sourceId, targetId, devices.value, domains.value);
+  const removing = connectionIndex(sourceId, targetId) >= 0;
+  const label = removing ? t("松开移除连接") : t("松开建立连接");
+  return {
+    source,
+    target,
+    removing: removing || !decision.allowed,
+    label: decision.allowed ? label + " · " + sourceId + " ↔ " + targetId : decision.reason,
+  };
+});
+const highlighted = computed(() => {
+  const id = pendingConnection.value || hoveredDeviceId.value || selectedDeviceId.value;
+  const adjacent = new Set<string>();
+  const connected = new Set<number>();
+  if (id) adjacent.add(id);
+  links.value.forEach((link, index) => {
+    const matches = id ? link.src_device === id || link.dst_device === id : selectedLink.value === index;
+    if (matches) {
+      adjacent.add(link.src_device);
+      adjacent.add(link.dst_device);
+      connected.add(index);
+    }
+  });
+  if (pendingTargetId.value) adjacent.add(pendingTargetId.value);
+  return { adjacent, connected };
+});
 function completeConnection(source: string, target: string) {
   if (props.readOnly || source === target) return;
   pendingConnection.value = null;
+  pendingTargetId.value = null;
   const decision = decideTopologyConnection(source, target, devices.value, domains.value);
   if (!decision.allowed) {
     const message = decision.reason;
@@ -746,11 +753,7 @@ function completeConnection(source: string, target: string) {
     emit("notice", { tone: "warning", message });
     return;
   }
-  const existingIndex = links.value.findIndex(
-    (link) =>
-      (link.src_device === source && link.dst_device === target) ||
-      (link.src_device === target && link.dst_device === source),
-  );
+  const existingIndex = connectionIndex(source, target);
   if (existingIndex >= 0) {
     updateDocument((document) => {
       document.links = (document.links || []).filter((_, index) => index !== existingIndex);
@@ -872,13 +875,6 @@ function compactNodeText(value: string, limit: number) {
 function deviceCardId(device: TopologyDevice) {
   return compactNodeText(device.device_id, 18);
 }
-function deviceCardType(device: TopologyDevice) {
-  return compactNodeText(topologyNodeLabel(device.device_type), 14);
-}
-function deviceIllustration(device: TopologyDevice) {
-  const key = topologyNodeType(device.device_type).value.trim().toLowerCase();
-  return topologyIllustrations[key] || unknownIllustration;
-}
 function deviceTitle(device: TopologyDevice) {
   const group = deviceGroupLabel(device);
   if (!group)
@@ -897,9 +893,10 @@ function linkLabel(link: TopologyLink) {
     kind: link.link_id ? `${linkKindLabel(link)}，link_id ${link.link_id}` : linkKindLabel(link),
   });
 }
+const deviceById = computed(() => new Map(devices.value.map((device) => [device.device_id, device])));
 function linkKind(link: TopologyLink): "inside" | "cross" {
-  const source = devices.value.find((device) => device.device_id === link.src_device);
-  const target = devices.value.find((device) => device.device_id === link.dst_device);
+  const source = deviceById.value.get(link.src_device);
+  const target = deviceById.value.get(link.dst_device);
   if (source?.group_id && target?.group_id) return source.group_id === target.group_id ? "inside" : "cross";
   const domain = domains.value.find((candidate) => candidate.domain_id === link.domain_id);
   return domain?.domain_type === "scale_up" ? "inside" : "cross";
@@ -925,6 +922,15 @@ function linkBadgeWidth(link: TopologyLink) {
 function deviceGroupLabel(device: TopologyDevice) {
   const superNode = superNodeForDevice(device.device_id, superNodes.value);
   return superNode ? superNode.label : t("未分配");
+}
+// Two adjacent cards leave little space for a link label. Route the wire
+// below the pair, inside their group, with the label centred on its bend.
+function pairedArc(link: TopologyLink) {
+  const from = positions.value[link.src_device];
+  const to = positions.value[link.dst_device];
+  if (!from || !to || Math.abs(from.y - to.y) > 15) return false;
+  const group = superNodeForDevice(link.src_device, superNodes.value);
+  return group?.devices.length === 2 && group.devices.some((device) => device.device_id === link.dst_device);
 }
 function linkMidpoint(link: TopologyLink) {
   const source = positions.value[link.src_device];
@@ -955,20 +961,29 @@ function crossLabelLane(link: TopologyLink, index: number) {
     y: Math.abs(target.y - source.y) < 30 ? -48 + vertical : vertical,
   };
 }
+const parallelOffsets = computed(() => {
+  const pairs = new Map<string, number[]>();
+  links.value.forEach((link, index) => {
+    const key = JSON.stringify([link.src_device, link.dst_device].sort());
+    const pair = pairs.get(key) ?? [];
+    pair.push(index);
+    pairs.set(key, pair);
+  });
+  const offsets: number[] = [];
+  for (const indexes of pairs.values()) {
+    indexes.forEach((index, slot) => {
+      const link = links.value[index];
+      const direction = link.src_device > link.dst_device ? -1 : 1;
+      offsets[index] = (slot - (indexes.length - 1) / 2) * 10 * direction;
+    });
+  }
+  return offsets;
+});
 function linkParallelOffsetVector(link: TopologyLink, index: number) {
   const source = positions.value[link.src_device];
   const target = positions.value[link.dst_device];
-  if (!source || !target) return { x: 0, y: 0 };
-  const peers = links.value
-    .map((candidate, peerIndex) => ({ candidate, peerIndex }))
-    .filter(
-      ({ candidate }) =>
-        (candidate.src_device === link.src_device && candidate.dst_device === link.dst_device) ||
-        (candidate.src_device === link.dst_device && candidate.dst_device === link.src_device),
-    );
-  if (peers.length < 2) return { x: 0, y: 0 };
-  const slot = peers.findIndex(({ peerIndex }) => peerIndex === index);
-  const offset = (slot - (peers.length - 1) / 2) * 10;
+  const offset = parallelOffsets.value[index];
+  if (!source || !target || !offset) return { x: 0, y: 0 };
   const length = Math.hypot(target.x - source.x, target.y - source.y) || 1;
   return {
     x: -((target.y - source.y) / length) * offset,
@@ -978,6 +993,7 @@ function linkParallelOffsetVector(link: TopologyLink, index: number) {
 function linkBadgeBasePosition(link: TopologyLink, index = -1) {
   const midpoint = linkMidpoint(link);
   const offset = index >= 0 ? linkParallelOffsetVector(link, index) : { x: 0, y: 0 };
+  if (pairedArc(link)) return { x: midpoint.x + offset.x, y: midpoint.y + 91 + offset.y };
   if (linkKind(link) === "cross") {
     const lane = crossLabelLane(link, index);
     return { x: midpoint.x + lane.x + offset.x, y: midpoint.y + lane.y + offset.y };
@@ -1005,7 +1021,8 @@ const linkBadgePositions = computed(() => {
         Math.abs(x - node.x) < (width + node.width) / 2 + 16 &&
         Math.abs(y - node.y) < (height + node.height) / 2 + 16,
     );
-  [...basePositions.keys()]
+  directCanvasLinks.value
+    .map(({ index }) => index)
     .sort((left, right) => basePositions[left].y - basePositions[right].y || left - right)
     .forEach((index) => {
       const base = basePositions[index];
@@ -1038,12 +1055,31 @@ const linkBadgePositions = computed(() => {
   return result;
 });
 function linkBadgePosition(link: TopologyLink, index: number) {
-  return linkBadgePositions.value[index] || linkBadgeBasePosition(link, index);
+  const position = linkBadgePositions.value[index] || linkBadgeBasePosition(link, index);
+  const offset = linkParallelOffsetVector(link, index);
+  return { x: position.x - offset.x, y: position.y - offset.y };
 }
 function linkPath(link: TopologyLink) {
   const source = positions.value[link.src_device];
   const target = positions.value[link.dst_device];
   if (!source || !target) return "";
+  if (pairedArc(link)) {
+    const bend = (source.y + target.y) / 2 + 104;
+    // Leave the device names clear below both fans.
+    const inset = Math.sign(target.x - source.x) * Math.min(34, Math.abs(target.x - source.x) / 4);
+    const start = source.x + inset;
+    const end = target.x - inset;
+    return `M ${start} ${source.y} C ${start} ${bend}, ${end} ${bend}, ${end} ${target.y}`;
+  }
+  if (linkKind(link) === "inside") {
+    const midX = (source.x + target.x) / 2;
+    const midY = (source.y + target.y) / 2;
+    const horizontal = Math.abs(source.x - target.x) >= Math.abs(source.y - target.y);
+    const controls = horizontal
+      ? `${midX} ${source.y}, ${midX} ${target.y}`
+      : `${source.x} ${midY}, ${target.x} ${midY}`;
+    return `M ${source.x} ${source.y} C ${controls}, ${target.x} ${target.y}`;
+  }
   const controlY = Math.max(20, (source.y + target.y) / 2 - 60);
   return `M ${source.x} ${source.y} Q ${(source.x + target.x) / 2} ${controlY} ${target.x} ${target.y}`;
 }
@@ -1107,7 +1143,7 @@ function crossBundleLabel(bundle: CrossLinkBundle) {
   return t("组间通道 · {count} 条", { count: bundle.linkIndexes.length });
 }
 function crossBundleLabelWidth(bundle: CrossLinkBundle) {
-  return Math.min(230, Math.max(150, [...crossBundleLabel(bundle)].length * 7 + 18));
+  return Math.min(230, Math.max(96, [...crossBundleLabel(bundle)].length * 7 + 16));
 }
 const directCanvasLinks = computed(() => {
   const bundled = new Set(crossLinkBundles.value.flatMap((bundle) => bundle.linkIndexes));
@@ -1532,16 +1568,21 @@ function dropModule(index: number) {
             @update-field="updateLinkField($event.field, $event.value)"
           />
         </aside>
-        <div v-if="pendingConnection" class="topology-direct-canvas__instruction">
+        <div
+          v-if="pendingConnection"
+          class="topology-direct-canvas__instruction"
+          :class="{ 'is-removing': preview?.removing }"
+          role="status"
+        >
           <MousePointer2 :size="15" />
-          <span>{{ t("已选择 {device}，拖到另一个节点。", { device: pendingConnection }) }}</span>
+          <span>{{ preview?.label || t("已选择 {device}，拖到另一个节点。", { device: pendingConnection }) }}</span>
         </div>
-        <div class="topology-canvas-scroll">
+        <div class="topology-canvas-scroll" :class="{ 'topology-canvas-scroll--compact': singleRowLayout }">
           <svg
             class="topology-canvas topology-canvas--direct"
+            style="width: 100%; height: 100%"
             :class="{ 'topology-canvas--panning': panDrag }"
             :viewBox="`0 0 ${CANVAS_WIDTH} ${viewBoxHeight}`"
-            :style="canvasStyle"
             role="group"
             :aria-label="t('设备连接图')"
             @pointerdown="startPan"
@@ -1550,7 +1591,7 @@ function dropModule(index: number) {
             @pointercancel="cancelDrag"
           >
             <rect class="topology-canvas__background" x="0" y="0" width="100%" height="100%" aria-hidden="true" />
-            <g class="topology-scene" :transform="sceneTransform">
+            <g class="topology-scene" :class="{ inspecting: highlighted.adjacent.size }" :transform="sceneTransform">
               <g class="topology-supernodes" :aria-label="t('计算组')">
                 <g v-for="bounds in superNodeBounds" :key="`super-node-${bounds.node.id}`" class="topology-supernode">
                   <rect
@@ -1561,11 +1602,25 @@ function dropModule(index: number) {
                     :height="bounds.height"
                     rx="18"
                   />
-                  <text class="topology-supernode__label" :x="bounds.x + 16" :y="bounds.y + 24">
-                    {{ t("计算组 {id}", { id: groupDisplayLabel(bounds.node) }) }}
+                  <text
+                    class="topology-supernode__label"
+                    :x="bounds.x + 16"
+                    :y="bounds.y + (bounds.width < 220 ? 18 : 25)"
+                  >
+                    <title>{{ groupDisplayLabel(bounds.node) }}</title>
+                    {{
+                      t("计算组 {id}", {
+                        id: compactNodeText(groupDisplayLabel(bounds.node), bounds.width < 220 ? 10 : 15),
+                      })
+                    }}
                   </text>
-                  <text class="topology-supernode__kind" :x="bounds.x + 16" :y="bounds.y + 42">
-                    {{ t("{count} 个设备 · 设备归属", { count: bounds.node.devices.length }) }}
+                  <text
+                    class="topology-supernode__kind"
+                    :x="bounds.x + (bounds.width < 220 ? 16 : bounds.width - 16)"
+                    :y="bounds.y + (bounds.width < 220 ? 33 : 25)"
+                    :text-anchor="bounds.width < 220 ? 'start' : 'end'"
+                  >
+                    {{ t("{count} 个设备", { count: bounds.node.devices.length }) }}
                   </text>
                 </g>
               </g>
@@ -1573,7 +1628,10 @@ function dropModule(index: number) {
                 v-for="bundle in crossLinkBundles"
                 :key="`cross-bundle-${bundle.key}`"
                 class="topology-group-link"
-                :class="{ selected: selectedLink !== null && bundle.linkIndexes.includes(selectedLink) }"
+                :class="{
+                  selected: selectedLink !== null && bundle.linkIndexes.includes(selectedLink),
+                  related: bundle.linkIndexes.some((i) => highlighted.connected.has(i)),
+                }"
                 :tabindex="readOnly ? -1 : 0"
                 :role="readOnly ? 'img' : 'button'"
                 :aria-label="bundleDetailsLabel(bundle)"
@@ -1594,19 +1652,31 @@ function dropModule(index: number) {
                     y="-10"
                     :width="crossBundleLabelWidth(bundle)"
                     height="18"
-                    rx="4"
+                    rx="9"
                   />
                   <text class="topology-group-link__kind" text-anchor="middle" y="3">
                     {{ crossBundleLabel(bundle) }}
                   </text>
                 </g>
               </g>
+              <g v-if="highlighted.connected.size" class="topology-cross-focus" aria-hidden="true">
+                <template v-for="bundle in crossLinkBundles" :key="bundle.key">
+                  <path
+                    v-for="index in bundle.linkIndexes.filter((i) => highlighted.connected.has(i))"
+                    :key="index"
+                    :d="linkPath(links[index])"
+                  />
+                </template>
+              </g>
               <g class="topology-links">
                 <g
                   v-for="{ link, index } in directCanvasLinks"
                   :key="`${link.src_device}-${link.dst_device}-${index}`"
                   class="topology-link"
-                  :class="[`topology-link--${linkKind(link)}`, { selected: selectedLink === index }]"
+                  :class="[
+                    `topology-link--${linkKind(link)}`,
+                    { selected: selectedLink === index, related: highlighted.connected.has(index) },
+                  ]"
                   :transform="linkParallelOffset(link, index)"
                   :tabindex="readOnly ? -1 : 0"
                   :role="readOnly ? 'img' : 'button'"
@@ -1615,68 +1685,75 @@ function dropModule(index: number) {
                   @click.stop="selectLink(index)"
                   @keydown="linkKeydown($event, index)"
                 >
-                  <line
-                    v-if="linkKind(link) === 'inside'"
-                    class="topology-link__hit"
-                    :x1="positions[link.src_device]?.x"
-                    :y1="positions[link.src_device]?.y"
-                    :x2="positions[link.dst_device]?.x"
-                    :y2="positions[link.dst_device]?.y"
-                  />
-                  <path v-else class="topology-link__hit" :d="linkPath(link)" />
-                  <line
-                    v-if="linkKind(link) === 'inside'"
-                    :x1="positions[link.src_device]?.x"
-                    :y1="positions[link.src_device]?.y"
-                    :x2="positions[link.dst_device]?.x"
-                    :y2="positions[link.dst_device]?.y"
-                  />
-                  <path v-else :d="linkPath(link)" />
+                  <title>{{ linkLabel(link) }}</title>
+                  <path class="topology-link__hit" :d="linkPath(link)" />
+                  <path class="topology-link__rail" :d="linkPath(link)" />
+                  <path class="topology-link__wire" :d="linkPath(link)" />
                   <g
                     class="topology-link__badge"
                     :transform="`translate(${linkBadgePosition(link, index).x}, ${linkBadgePosition(link, index).y - 13})`"
                   >
-                    <title>{{ linkLabel(link) }}</title>
-                    <rect :x="-linkBadgeWidth(link) / 2" y="-10" :width="linkBadgeWidth(link)" height="18" rx="4" />
+                    <rect :x="-linkBadgeWidth(link) / 2" y="-10" :width="linkBadgeWidth(link)" height="18" rx="9" />
                     <text class="topology-link__kind" text-anchor="middle" y="3">
                       {{ linkKindText(link) }}
                     </text>
                   </g>
                 </g>
               </g>
+              <line
+                v-if="preview"
+                class="topology-connection-preview"
+                :class="{ 'is-removing': preview.removing }"
+                :x1="preview.source.x"
+                :y1="preview.source.y"
+                :x2="preview.target.x"
+                :y2="preview.target.y"
+              />
               <g
                 v-for="device in devices"
                 :key="device.device_id"
                 class="topology-device"
                 :class="[
                   `topology-device--${topologyNodeCategory(device.device_type)}`,
-                  { pending: pendingConnection === device.device_id, inspected: selectedDeviceId === device.device_id },
+                  {
+                    pending: pendingConnection === device.device_id,
+                    inspected: selectedDeviceId === device.device_id,
+                    related: highlighted.adjacent.has(device.device_id),
+                    target: pendingTargetId === device.device_id,
+                    'is-removing': pendingTargetId === device.device_id && preview?.removing,
+                  },
                 ]"
                 :transform="`translate(${positions[device.device_id]?.x || 0},${positions[device.device_id]?.y || 0})`"
                 :tabindex="readOnly ? -1 : 0"
                 :role="readOnly ? 'img' : 'button'"
                 :aria-label="deviceTitle(device)"
                 @keydown="nodeKeydown($event, device)"
+                @pointerenter="hoveredDeviceId = device.device_id"
+                @pointerleave="hoveredDeviceId = null"
                 @pointerdown.stop="startNode($event, device)"
                 @pointerup.stop="endNode($event, device)"
                 @click.stop="clickDevice(device)"
               >
                 <title>{{ deviceTitle(device) }}</title>
+                <rect class="topology-device__hit-area" x="-58" y="-36" width="116" height="72" rx="12" />
+                <circle class="topology-device__port" cx="-58" r="3.5" />
+                <circle class="topology-device__port" cx="58" r="3.5" />
                 <image
                   class="topology-device__illustration"
-                  :href="deviceIllustration(device)"
-                  x="-42"
-                  y="-34"
-                  width="84"
-                  height="54"
+                  :href="topologyIllustration(device.device_type)"
+                  v-bind="topologyIllustrationBounds"
                   preserveAspectRatio="xMidYMid meet"
                   aria-hidden="true"
                   draggable="false"
                 />
-                <rect class="topology-device__hit-area" x="-58" y="-36" width="116" height="72" rx="8" />
-                <text class="topology-device__id" text-anchor="middle" y="12">{{ deviceCardId(device) }}</text>
-                <text v-if="device.device_type" class="topology-device__type" text-anchor="middle" y="27">
-                  {{ deviceCardType(device) }}
+                <text
+                  class="topology-device__id"
+                  :textLength="device.device_id.length > 13 ? 100 : undefined"
+                  lengthAdjust="spacingAndGlyphs"
+                  text-anchor="middle"
+                  y="31"
+                >
+                  {{ deviceCardId(device) }}
                 </text>
               </g>
             </g>

@@ -20,6 +20,10 @@
       "writeOnly": true,
       "description": "Random proof from the original browser tab. The operator receives only the domain-separated SHA-256 request ID."
     },
+    "remember_me": {
+      "type": "boolean",
+      "description": "Keep this device signed in for seven days. False uses a browser session cookie. Omission keeps the original short session policy."
+    },
     "password": {
       "type": "string",
       "minLength": 8,

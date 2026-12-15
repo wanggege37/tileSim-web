@@ -222,11 +222,11 @@
 }
 .overview-network-table {
   table-layout: fixed;
-  min-width: 650px;
+  min-width: 492px;
 }
 .overview-network-table th,
 .overview-network-table td {
-  padding: 8px 14px;
+  padding: 9px 8px;
 }
 .overview-network-table thead th {
   font-size: var(--text-xs);

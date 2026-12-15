@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../lib/subsystem-labels";
 import { computed, ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { RefreshCw } from "@lucide/vue";
@@ -59,7 +60,7 @@ function timestamp(value: string) {
             <td>
               {{ run.run_name || "未命名运行" }}<code>{{ run.run_id }}</code>
             </td>
-            <td>{{ run.scenario_id || "—" }}</td>
+            <td>{{ reportLabel(run.scenario_id) || "—" }}</td>
             <td><StatusPill :value="run.status" /></td>
             <td>
               {{ timestamp(run.created_at) }}<small>{{ run.finished_at ? timestamp(run.finished_at) : "—" }}</small>

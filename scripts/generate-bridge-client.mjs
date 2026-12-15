@@ -31,7 +31,6 @@ const agentOrchestrationPhase2ValidatorsOutputPath = resolve(
   "src/contracts/generated/agent-orchestration-phase2-validators.js",
 );
 const agentFlowValidatorsOutputPath = resolve(root, "src/contracts/generated/agent-flow-validators.js");
-const agentIntentValidatorsOutputPath = resolve(root, "src/contracts/generated/agent-intent-validators.js");
 const openapi = JSON.parse(await readFile(openapiPath, "utf8"));
 const createRunSchema = JSON.parse(await readFile(createRunSchemaPath, "utf8"));
 const experimentDescriptorSchema = JSON.parse(await readFile(experimentDescriptorSchemaPath, "utf8"));
@@ -91,7 +90,6 @@ const requestAttributionTypes = await compileFromFile(
   resolve(schemaDirectory, "request-attribution.schema.json"),
   compileOptions,
 );
-const agentIntentSchemaDirectory = resolve(schemaDirectory, "agent-intent");
 const inlineTypeNames = [
   "CliApprovalRequest",
   "CliApprovalResponse",
@@ -109,14 +107,7 @@ const inlineTypeNames = [
   "Week7EvidenceMapResponse",
   "Week7CalibrationResponse",
   "Week7OrchestrationResponse",
-  "AssistantModelChatRequest",
-  "AssistantResultAnalysisRequest",
   "AssistantModelDescriptorResponse",
-  "AssistantModelPlanRequest",
-  "AssistantModelPlanResponse",
-  "AssistantModelCatalogueResponse",
-  "AssistantModelSelectionRequest",
-  "AssistantModelSelectionResponse",
   "EvidenceAgentDescriptorResponse",
   "AgentOrchestrationCapabilitySnapshotResponse",
   "OptimizationSessionCreateRequest",
@@ -498,24 +489,6 @@ const nextAgentFlowValidators = await format(
   { ...prettierConfig, filepath: agentFlowValidatorsOutputPath },
 );
 
-const agentIntentSchemas = await Promise.all(
-  ["page-entry.schema.json", "request.schema.json", "response.schema.json"].map(async (name) =>
-    JSON.parse(await readFile(resolve(agentIntentSchemaDirectory, name), "utf8")),
-  ),
-);
-const agentIntentAjv = new Ajv2020({ allErrors: true, strict: false, code: { source: true, esm: true } });
-for (const schema of agentIntentSchemas) agentIntentAjv.addSchema(schema);
-const agentIntentValidatorIds = {
-  agentIntentPageEntry: "tilesim.agent_intent.page_entry.v1",
-  agentIntentRequest: "tilesim.agent_intent.request.v1",
-  agentIntentResponse: "tilesim.agent_intent.response.v1",
-};
-const nextAgentIntentValidators = await format(
-  "// Generated standalone Agent intent validators. Do not edit by hand.\n/* eslint-disable */\n" +
-    standaloneEsmSource(agentIntentAjv, agentIntentValidatorIds),
-  { ...prettierConfig, filepath: agentIntentValidatorsOutputPath },
-);
-
 function hasGeneratedDrift(current, generated) {
   return current.replaceAll("\r\n", "\n") !== generated.replaceAll("\r\n", "\n");
 }
@@ -529,7 +502,6 @@ if (process.argv.includes("--check")) {
   let currentAgentOrchestrationCapabilityValidators = "";
   let currentPhase2Validators = "";
   let currentAgentFlowValidators = "";
-  let currentAgentIntentValidators = "";
   try {
     currentTypes = await readFile(typesOutputPath, "utf8");
     currentClient = await readFile(clientOutputPath, "utf8");
@@ -542,7 +514,6 @@ if (process.argv.includes("--check")) {
     );
     currentPhase2Validators = await readFile(agentOrchestrationPhase2ValidatorsOutputPath, "utf8");
     currentAgentFlowValidators = await readFile(agentFlowValidatorsOutputPath, "utf8");
-    currentAgentIntentValidators = await readFile(agentIntentValidatorsOutputPath, "utf8");
   } catch {
     // Missing output is reported as drift below.
   }
@@ -554,8 +525,7 @@ if (process.argv.includes("--check")) {
     hasGeneratedDrift(currentEvidenceAgentValidators, nextEvidenceAgentValidators) ||
     hasGeneratedDrift(currentAgentOrchestrationCapabilityValidators, nextAgentOrchestrationCapabilityValidators) ||
     hasGeneratedDrift(currentPhase2Validators, nextPhase2Validators) ||
-    hasGeneratedDrift(currentAgentFlowValidators, nextAgentFlowValidators) ||
-    hasGeneratedDrift(currentAgentIntentValidators, nextAgentIntentValidators)
+    hasGeneratedDrift(currentAgentFlowValidators, nextAgentFlowValidators)
   ) {
     process.stderr.write("Generated Bridge client is stale. Run pnpm contracts:generate.\n");
     process.exitCode = 1;
@@ -570,7 +540,6 @@ if (process.argv.includes("--check")) {
   await writeFile(agentOrchestrationCapabilityValidatorsOutputPath, nextAgentOrchestrationCapabilityValidators, "utf8");
   await writeFile(agentOrchestrationPhase2ValidatorsOutputPath, nextPhase2Validators, "utf8");
   await writeFile(agentFlowValidatorsOutputPath, nextAgentFlowValidators, "utf8");
-  await writeFile(agentIntentValidatorsOutputPath, nextAgentIntentValidators, "utf8");
   process.stdout.write(`Generated ${typesOutputPath}\n`);
   process.stdout.write(`Generated ${clientOutputPath}\n`);
   process.stdout.write(`Generated ${createRunSchemaOutputPath}\n`);

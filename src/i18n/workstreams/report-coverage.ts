@@ -213,8 +213,8 @@ export const reportCoverageEnglishCatalog: Readonly<Record<string, string>> = {
     "source_id / generation_path / capture_or_generation_time / upstream_tooling trace where the data came from; they must not be used to infer a provenance tier.",
   误差预算矩阵: "Error budget matrix",
   error_budget: "error_budget",
-  "这是验证报告自身的误差预算条目；与 S8 校准产物中的 relative_error_budget 不是同一字段，两者不合并显示。":
-    "These are the validation report's own error-budget entries; they are not the same field as relative_error_budget in S8 calibration output, and the two are never merged.",
+  "此处展示验证报告的误差预算。校准结果中的相对误差预算单独列出。":
+    "This is the validation report's error budget. The calibration output lists its relative error budget separately.",
   基准清单: "Benchmark manifests",
   校准输入: "Calibration inputs",
   "验证侧 DES 契约": "DES contract (validation side)",

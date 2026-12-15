@@ -21,7 +21,13 @@ function navigate(event: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <div role="tablist" class="replay-mode-tabs" aria-label="回放视图模式" data-help-anchor="replay-modes">
+  <div
+    role="tablist"
+    class="replay-mode-tabs"
+    :style="{ '--modes': replayModeDefinitions.length }"
+    aria-label="回放视图模式"
+    data-help-anchor="replay-modes"
+  >
     <button
       v-for="(mode, index) in replayModeDefinitions"
       :key="mode.key"
@@ -37,64 +43,54 @@ function navigate(event: KeyboardEvent, index: number) {
     >
       <strong>{{ mode.label }}</strong>
     </button>
+    <span
+      aria-hidden="true"
+      class="replay-mode-tabs__indicator"
+      :style="{
+        transform: 'translateX(' + replayModeDefinitions.findIndex((mode) => mode.key === modelValue) * 100 + '%)',
+      }"
+    ></span>
   </div>
 </template>
 
 <style scoped>
 .replay-mode-tabs {
-  display: flex;
-  gap: 6px;
-  padding: 8px 22px 0;
-}
-
-.replay-mode-tabs__tab {
   display: grid;
-  gap: 3px;
-  min-width: 0;
-  padding: 10px 12px 11px;
+  grid-template-columns: repeat(var(--modes), minmax(0, 1fr));
+  position: relative;
+  margin: 6px 20px 10px;
+  max-width: 422px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  isolation: isolate;
+}
+.replay-mode-tabs__indicator {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / var(--modes));
+  z-index: -1;
+  transition: transform var(--motion-panel) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.replay-mode-tabs__indicator::before {
+  content: "";
+  display: block;
+  position: absolute;
+  inset: 3px;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 5px rgb(20 46 75 / 12%);
+}
+.replay-mode-tabs__tab {
+  padding: 11px 2px;
   border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
+  border-radius: 10px;
+  color: var(--ink-soft);
+  font-size: clamp(11px, 2.8vw, 13px);
   background: transparent;
-  text-align: left;
   cursor: pointer;
 }
-
-.replay-mode-tabs__tab strong {
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-}
-
-.replay-mode-tabs__tab small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-}
-
-.replay-mode-tabs__tab:hover,
-.replay-mode-tabs__tab:focus-visible,
-.replay-mode-tabs__tab.is-active {
-  border-color: var(--accent);
-  color: var(--ink);
-  background: transparent;
-}
-
-.replay-mode-tabs__tab.is-active {
-  border-bottom: 2px solid var(--accent);
-}
-
-.replay-mode-tabs__tab.is-active strong {
-  color: var(--accent);
-}
-
-@media (max-width: 720px) {
-  .replay-mode-tabs {
-    grid-template-columns: 1fr;
-    padding-inline: 14px;
-  }
-  .replay-mode-tabs__tab {
-    border-radius: var(--radius-control);
-  }
+.replay-mode-tabs__tab:is(:hover, :focus-visible, .is-active) {
+  color: var(--accent-hover);
 }
 </style>

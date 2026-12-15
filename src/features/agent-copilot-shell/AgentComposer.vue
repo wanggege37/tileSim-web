@@ -1,17 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 
-/**
- * One box, one behaviour: the sentence is handed to the configured assistant
- * model, which decides whether it is a scenario description, an explicit
- * `参数 = 值`, or a question. The browser does not infer a plan from keywords.
- * The old "仅询问 / 提出草案修改 / 直接改参数" switch is gone on purpose — a user
- * should not have to know which internal path answers their sentence.
- *
- * While the assistant model is answering, the box stays editable (the next
- * sentence can be typed) but the send action becomes 停止, so a long answer is
- * never something the user has to sit through.
- */
 const props = withDefaults(
   defineProps<{
     disabled?: boolean;
@@ -55,7 +44,7 @@ defineExpose({ focus, value: instruction });
 <template>
   <form class="agent-composer" aria-label="助手输入" @submit.prevent="submit">
     <label class="agent-composer__field">
-      <span class="agent-composer__label">直接告诉我你想做什么</span>
+      <span class="agent-composer__label">向 TileSim 助手提问</span>
       <textarea
         ref="textarea"
         v-model="instruction"
@@ -63,7 +52,7 @@ defineExpose({ focus, value: instruction });
         :maxlength="maxLength"
         :disabled="disabled"
         aria-label="描述要理解或调整的内容"
-        placeholder="例如：帮我准备一个低延迟场景，或把最大 batch 调整为 32"
+        placeholder="询问报告、比较运行或准备新实验…"
         @compositionstart="composing = true"
         @compositionend="composing = false"
         @keydown="onKeydown"
@@ -71,16 +60,10 @@ defineExpose({ focus, value: instruction });
     </label>
     <div class="agent-composer__footer">
       <p>
-        {{
-          disabled
-            ? disabledReason
-            : busy
-              ? "正在回答；可以停止，也可以先写下一个问题"
-              : "Enter 提交 · 助手会先给出建议，需要时再请你确认"
-        }}
+        {{ disabled ? disabledReason : busy ? "正在回答，可随时停止" : "Enter 发送 · Shift + Enter 换行" }}
       </p>
       <button v-if="busy" type="button" class="agent-composer__stop" @click="emit('cancel')">停止</button>
-      <button v-else type="submit" :disabled="!canSubmit">提交</button>
+      <button v-else type="submit" :disabled="!canSubmit">发送</button>
     </div>
   </form>
 </template>
@@ -194,7 +177,6 @@ defineExpose({ focus, value: instruction });
   opacity: 0.48;
 }
 
-/* 停止 is a secondary action: it must not read as the primary 提交 button. */
 .agent-composer .agent-composer__stop {
   border-color: var(--line-strong);
   color: var(--ink);

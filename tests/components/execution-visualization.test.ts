@@ -404,6 +404,7 @@ describe("execution visualization panel", () => {
     chart.vm.$emit("rowSelected", 1);
     await wrapper.vm.$nextTick();
     expect(wrapper.get(".visualization-selection").text()).toContain("request-13");
+    expect(wrapper.emitted("rowSelected")?.at(-1)).toEqual(["request-13"]);
     expect(wrapper.get(".visualization-selection artifact-evidence-link-stub").attributes("sourcepath")).toBe(
       visualization.rows[13].sourcePath,
     );

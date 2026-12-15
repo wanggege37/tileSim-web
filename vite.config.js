@@ -17,7 +17,7 @@ export default defineConfig({
   server: {
     port: 4173,
     strictPort: true,
-    proxy: { "/api": "http://127.0.0.1:5173" },
+    proxy: { "/api": { target: "http://127.0.0.1:5173", changeOrigin: false } },
   },
   build: {
     target: "es2022",

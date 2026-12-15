@@ -174,9 +174,11 @@
   gap: 4px;
   margin-bottom: 18px;
   padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 24%, var(--line));
   border-inline-start: 3px solid var(--danger);
+  border-radius: var(--radius-control);
   color: var(--ink);
-  background: var(--panel);
+  background: color-mix(in srgb, var(--danger-soft) 42%, var(--panel));
 }
 .navigation-error > button {
   justify-self: start;

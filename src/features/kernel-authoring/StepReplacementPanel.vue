@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { Workflow } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
+import DisclosureSummary from "../../components/ui/DisclosureSummary.vue";
+import { t } from "../../i18n";
 import { bridgeApi } from "../../lib/api";
 import { queryClient } from "../../lib/query-client";
 import type { CreateRunRequest } from "../../contracts/bridge-api";
@@ -327,10 +330,14 @@ watch(steps, (next) => {
   if (!armedStepId.value) return;
   if (next.some((step) => step.id === armedStepId.value)) arm(armedStepId.value);
 });
-watch([selectedIds, mode, () => query.data.value], () => {
-  if (selectedIds.value.length && mode.value) return;
-  publishIdle();
-}, { immediate: true });
+watch(
+  [selectedIds, mode, () => query.data.value],
+  () => {
+    if (selectedIds.value.length && mode.value) return;
+    publishIdle();
+  },
+  { immediate: true },
+);
 watch([() => props.runtimeJson, () => props.fidelity, () => props.scenarioId], () => {
   if (!execution.value || !selectedIds.value.length) return;
   onChildChange(execution.value, childReady.value);
@@ -347,8 +354,8 @@ watch(modelBinding, (binding) => {
 </script>
 <template>
   <details class="step-replacement" @toggle="open = ($event.target as HTMLDetailsElement).open">
-    <summary>替换执行步骤</summary>
-    <div v-if="open">
+    <DisclosureSummary :title="t('替换执行步骤')" :icon="Workflow" />
+    <div v-if="open" class="step-replacement__body">
       <p v-if="query.data.value?.authoring && !scenarioQualified" class="operator-warning" role="alert">
         当前场景与精度不在 Bridge 声明的执行替换资格内。
       </p>
@@ -439,6 +446,7 @@ watch(modelBinding, (binding) => {
           <div class="step-replacement__example">
             <button
               type="button"
+              class="button button--secondary button--small"
               :disabled="!mode || query.isPending.value || !query.data.value?.examples"
               @click="previewExample"
             >
@@ -452,7 +460,14 @@ watch(modelBinding, (binding) => {
             >
               {{ issue }}
             </p>
-            <button v-if="exampleIssues.length" type="button" @click="confirmExample">改用这份可运行请求</button>
+            <button
+              v-if="exampleIssues.length"
+              type="button"
+              class="button button--primary button--small"
+              @click="confirmExample"
+            >
+              改用这份可运行请求
+            </button>
           </div>
         </aside>
       </div>

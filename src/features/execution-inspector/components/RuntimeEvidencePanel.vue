@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { computed, ref, watch } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
 import InlineHelp from "../../../components/InlineHelp.vue";
@@ -129,7 +130,7 @@ async function load() {
     <template v-else>
       <p class="runtime-evidence-identity">
         {{ entry.content_status === "expected_absence" ? t("期望缺席描述符（没有事件数据）") : t("已就绪") }}
-        · {{ entry.contract_status }} · <code>{{ entry.schema_identity || t("无数据 Schema") }}</code> ·
+        · {{ entry.contract_status }} · <code>{{ reportLabel(entry.schema_identity) || t("无数据 Schema") }}</code> ·
         {{ entry.bytes }} bytes · SHA-256 <code>{{ entry.sha256 }}</code>
         <ArtifactEvidenceLink :source-path="`${selected}:/`" />
       </p>

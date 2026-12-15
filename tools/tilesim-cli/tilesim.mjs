@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import {login, messageFor, siteOrigin} from "./login.mjs";
+import {compareRuns, recentRuns, runSummary} from "./run-summary.mjs";
+import {artifactSlice} from "./json-pointer.mjs";
 import {createHash} from "node:crypto";
 import {readFileSync, readdirSync, writeFileSync} from "node:fs";
 import {parseArgs} from "node:util";
@@ -12,10 +14,13 @@ const catalog = JSON.parse(readFileSync(new URL("./commands.generated.json", imp
 const options = Object.fromEntries([
   "base-url", "run-id", "scenario-id", "package-id", "artifact-id", "input",
   "idempotency-key", "last-event-id", "timeout", "output", "operation",
+  "against", "status", "limit", "pointer",
 ].map(key => [key, {type: "string"}]));
+options["with-source"] = {type: "boolean"};
 options.help = {type: "boolean"};
 options.agent = {type: "boolean"};
 options["http-trial"] = {type: "boolean"};
+options["local-personal"] = {type: "boolean"};
 const terminal = new Set(["completed", "failed", "cancelled", "canceled", "incomplete"]);
 const emit = value => process.stdout.write(stringify(value) + "\n");
 const flag = name => name.toLowerCase().replaceAll("_", "-");
@@ -24,9 +29,10 @@ async function main(args = process.argv.slice(2), session = null) {
   const {values, positionals} = parseArgs({args, options, allowPositionals: true});
   const command = positionals.join(".");
   if (values.help && command === "auth.login") {
-    process.stdout.write("auth login --base-url ORIGIN [--agent] [--http-trial]\n" +
+    process.stdout.write("auth login --base-url ORIGIN [--agent] [--http-trial | --local-personal]\n" +
       "--agent prints a browser approval link and reads commands on stdin after approval.\n" +
-      "--http-trial allows unencrypted pairing only at a private IPv4 address with a port.\n");
+      "--http-trial allows unencrypted pairing only at a private IPv4 address with a port.\n" +
+      "--local-personal pairs with the local personal edition at http://127.0.0.1:PORT.\n");
     return;
   }
   if (values.help || command === "help" || !command) {
@@ -41,20 +47,28 @@ async function main(args = process.argv.slice(2), session = null) {
   if (command === "commands") return emit(catalog);
   const entry = Object.hasOwn(catalog.commands, command) ? catalog.commands[command] : undefined;
   if (!entry) throw new Error("Unknown command " + command);
+  if ((values.pointer !== undefined || values["with-source"]) && command !== "artifact.get")
+    throw new Error("--pointer and --with-source require artifact get");
+  if (values.against !== undefined && command !== "run.compare") throw new Error("--against requires run compare");
+  if ((values.status !== undefined || values.limit !== undefined) && command !== "run.list")
+    throw new Error("--status and --limit require run list");
   if (session && (values["base-url"] !== undefined || values.input === "-" || command === "auth.login"))
     throw new Error("The paired site is fixed. Use an input file. Start a new process to change sites.");
   const baseValue = session?.origin ?? values["base-url"] ?? process.env.TILESIM_BASE_URL;
   if (!baseValue) throw new Error("Set --base-url or TILESIM_BASE_URL");
-  if (command !== "auth.login" && (values.agent || values["http-trial"]))
-    throw new Error("--agent and --http-trial are only available with auth login.");
+  const localPersonal = values["local-personal"];
+  if (command !== "auth.login" && (values.agent || values["http-trial"] || localPersonal))
+    throw new Error("--agent, --local-personal and --http-trial are only available with auth login.");
+  if (localPersonal && (!values["base-url"] || values["http-trial"]))
+    throw new Error("Use --local-personal with an explicit --base-url and without --http-trial.");
   if (values["http-trial"] && !values["base-url"]) throw new Error("--http-trial requires an explicit --base-url.");
   const httpTrial = session?.httpTrial ?? values["http-trial"] ?? false;
-  const origin = siteOrigin(baseValue, httpTrial);
   if (command === "auth.login") {
-    if (Object.keys(values).some(key => !["base-url", "agent", "http-trial"].includes(key)))
-      throw new Error("Use --base-url, --agent or --http-trial with auth login.");
-    return login(origin, catalog, main, {httpTrial, agent: values.agent});
+    if (Object.keys(values).some(key => !["base-url", "agent", "http-trial", "local-personal"].includes(key)))
+      throw new Error("Check auth login --help for connection options.");
+    return login(baseValue, catalog, main, {httpTrial, localPersonal, agent: values.agent});
   }
+  const origin = siteOrigin(baseValue, httpTrial);
   const prefix = origin + catalog.apiPath;
   const timeout = Number(values.timeout ?? 30);
   const timeoutMs = Math.ceil(timeout * 1000);
@@ -101,27 +115,56 @@ async function main(args = process.argv.slice(2), session = null) {
     return parse(payload);
   }
 
-  async function verifiedArtifact(runId, artifactId) {
-    if (!runId || !artifactId) throw new Error("Specify --run-id and --artifact-id");
+  async function getManifest(runId) {
     const manifest = await request(getOp("getArtifactManifest"), {params: {run_id: runId}});
     if (manifest.run_id !== runId || manifest.api_version !== catalog.apiVersion ||
         manifest.schema_set_revision !== catalog.schemaRevision ||
         manifest.schema_version !== "tilesim.bridge.artifact_manifest.v2")
       throw new Error("Artifact manifest identity mismatch");
+    return manifest;
+  }
+
+  async function verifiedArtifact(runId, artifactId) {
+    if (!runId || !artifactId) throw new Error("Specify --run-id and --artifact-id");
+    const manifest = await getManifest(runId);
     const matches = manifest.artifacts.filter(item => item.artifact_id === artifactId);
     if (matches.length !== 1) throw new Error("Artifact unavailable in verified manifest");
-    const record = matches[0];
+    return readArtifact(runId, matches[0]);
+  }
+
+  async function readArtifact(runId, record) {
+    const artifactId = record.artifact_id;
     if (!["ready", "expected_absence"].includes(record.content_status ?? "ready"))
       throw new Error("Unsupported artifact content status");
     const response = await request(getOp("getArtifact"), {params: {run_id: runId, artifact_id: artifactId}, raw: true});
     const bytes = Buffer.from(await response.arrayBuffer());
     if (String(bytes.length) !== String(record.bytes) || createHash("sha256").update(bytes).digest("hex") !== record.sha256)
       throw new Error("Artifact length or SHA-256 mismatch");
-    const value = parse(bytes.toString("utf8"));
+    const value = parse(new TextDecoder("utf-8", {fatal: true}).decode(bytes));
     const identity = typeof value.contract_version === "string" ? value.contract_version : value.schema_version;
     if (record.schema_identity && identity !== record.schema_identity) throw new Error("Artifact schema identity mismatch");
     if (value.run_id !== undefined && value.run_id !== runId) throw new Error("Artifact run ID mismatch");
+    if (artifactId === "run-result" && value.summary?.run_id !== runId) throw new Error("Report run ID mismatch");
     return {record, value, bytes};
+  }
+
+  if (command === "run.list") {
+    const result = await request(getOp("listRuns"));
+    const limit = values.limit === undefined ? undefined : Number(values.limit);
+    return emit({...result, runs: recentRuns(result.runs, values.status, limit)});
+  }
+
+  if (command === "run.summary" || command === "run.compare") {
+    const summarize = runId => runSummary(runId, {
+      getRun: id => request(getOp("getRun"), {params: {run_id: id}}),
+      getManifest,
+      readArtifact: async (id, entry) => (await readArtifact(id, entry)).value,
+    });
+    const id = values["run-id"];
+    if (!id) throw new Error("Missing --run-id");
+    if (command === "run.summary") return emit(await summarize(id));
+    if (!values.against) throw new Error("Missing --against");
+    return emit(await compareRuns(id, values.against, summarize));
   }
 
   if (command === "run.wait") {
@@ -164,7 +207,8 @@ async function main(args = process.argv.slice(2), session = null) {
       writeFileSync(values.output, artifact.bytes, {flag: "wx"});
       return emit({run_id: values["run-id"], artifact: artifact.record, output: values.output});
     }
-    return emit(artifact.value);
+    const slice = artifactSlice(values["run-id"], artifact.record, artifact.value, values.pointer);
+    return emit(values["with-source"] ? slice : slice.value);
   }
 
   if (command === "experiment.validate") {
@@ -184,6 +228,12 @@ async function main(args = process.argv.slice(2), session = null) {
     const descriptor = await request(getOp("experimentSchema"));
     if (descriptor.schema_set_revision !== catalog.schemaRevision)
       throw new Error("Site schema revision differs from the CLI schema");
+    const scenario = parse(body).scenario_id;
+    if (!descriptor.scenarios.some(item => item.scenario_id === scenario && item.available)) {
+      emit({valid: false, scope: "scenario_availability", errors: [{instancePath: "/scenario_id", message: "Scenario unavailable at this site"}]});
+      process.exitCode = 2;
+      return;
+    }
     return emit({valid: true, scope: "json_schema", descriptor});
   }
 
@@ -211,7 +261,7 @@ async function main(args = process.argv.slice(2), session = null) {
   if (command === "site.doctor") {
     output.api_compatible = output.manifest.api_version === catalog.apiVersion;
     output.schema_current = output.manifest.schema_set_revision === catalog.schemaRevision;
-    if (!output.api_compatible || !output.health.execution_ready) process.exitCode = 2;
+    if (!output.api_compatible || !output.schema_current || !output.health.execution_ready) process.exitCode = 2;
   }
   emit(output);
 }

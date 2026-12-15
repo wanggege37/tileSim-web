@@ -5,6 +5,7 @@ import { createF8ExperimentDescriptor, f8SchemaRevision } from "../../tests/fixt
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("capability discovery API", () => {
@@ -529,7 +530,21 @@ describe("capability discovery API", () => {
     });
   });
 
+  it("keeps local reads and submissions on the same origin when configured", async () => {
+    vi.stubEnv("VITE_SAME_ORIGIN_API", "true");
+    vi.stubGlobal("window", { location: { hostname: "127.0.0.1", port: "4174" } });
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("connection lost"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(bridgeApi.listRuns()).rejects.toThrow("connection lost");
+    await expect(bridgeApi.createRun({ scenario_id: "s1_des_example" }, "local-test-key")).rejects.toThrow(
+      "connection lost",
+    );
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/runs", "/api/runs"]);
+  });
+
   it("falls back only for a GET transport failure", async () => {
+    vi.stubEnv("VITE_SAME_ORIGIN_API", "false");
     vi.stubGlobal("window", { location: { port: "8080" } });
     const fetchMock = vi
       .fn()

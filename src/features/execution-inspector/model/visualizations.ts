@@ -1,3 +1,4 @@
+import { reportLabel, subsystemLabel } from "../../../lib/subsystem-labels";
 import type { ExecutionStage, PhaseFabricContribution, ReportBundle, RunInputs } from "../../../contracts/report-model";
 import { isLosslessInteger, losslessIntegerToBigInt } from "../../../contracts/lossless-json";
 import { groupBy, uniqueBy } from "./aggregations";
@@ -350,11 +351,7 @@ export function buildLayerVisualizations(id: LayerId, bundle: ReportBundle, inpu
         ],
         derivation: "display_sum",
         columns: ["Runtime", "Queue", "Congestion"],
-        series: [
-          { name: "Runtime" },
-          { name: "Queue" },
-          { name: "Congestion" },
-        ],
+        series: [{ name: "Runtime" }, { name: "Queue" }, { name: "Congestion" }],
         rows,
       },
     ];
@@ -384,11 +381,7 @@ export function buildLayerVisualizations(id: LayerId, bundle: ReportBundle, inpu
       ],
       derivation: "identity",
       columns: ["Runtime", "Queue", "Congestion"],
-      series: [
-        { name: "Runtime" },
-        { name: "Queue" },
-        { name: "Congestion" },
-      ],
+      series: [{ name: "Runtime" }, { name: "Queue" }, { name: "Congestion" }],
       rows: requestRows,
     });
   const domains = system?.fabric_domain_utilization || [];
@@ -437,6 +430,12 @@ function scaledPs(delta: bigint): number | null {
   return Number(integer) + Number(remainder) / 1_000;
 }
 
+function stageLabel(stage: ExecutionStage) {
+  const label = reportLabel(stage.stage_id);
+  if (label !== stage.stage_id || !stage.subsystem) return label;
+  return [subsystemLabel(stage.subsystem), label].filter(Boolean).join(" · ");
+}
+
 export function buildStageTimeline(stages: ExecutionStage[]): LayerVisualization {
   const valid = stages.flatMap((stage) => {
     if (!isLosslessInteger(stage.start_time_ps) || !isLosslessInteger(stage.end_time_ps)) return [];
@@ -448,7 +447,7 @@ export function buildStageTimeline(stages: ExecutionStage[]): LayerVisualization
   if (!valid.length)
     return none(
       "s7-stage-timeline",
-      "S7 统一时间轴",
+      "统一时间轴",
       "真实 start/end 区间适合 range bar。",
       "没有合法的 start_time_ps/end_time_ps 区间；负时长记录会失败关闭。",
     ) as LayerVisualization;
@@ -459,7 +458,7 @@ export function buildStageTimeline(stages: ExecutionStage[]): LayerVisualization
     if (offset === null || duration === null) return [];
     return [
       {
-        label: `${stage.subsystem || "unknown"} · ${stage.stage_id}`,
+        label: stageLabel(stage),
         values: [offset, duration],
         rawValues: [String(stage.start_time_ps), String(stage.end_time_ps)],
         sourcePath: executionStageSource(stages, stage.stage_id),
@@ -469,19 +468,19 @@ export function buildStageTimeline(stages: ExecutionStage[]): LayerVisualization
   if (!rows.length)
     return none(
       "s7-stage-timeline",
-      "S7 统一时间轴",
+      "统一时间轴",
       "真实 start/end 区间适合 range bar。",
       "时间跨度超出可安全显示的数值范围，原始 ps 仍可在 JSON 中查看。",
     ) as LayerVisualization;
   return {
     id: "s7-stage-timeline",
     kind: "timeline",
-    title: "S7 统一时间轴",
+    title: "统一时间轴",
     description: "以最早阶段为零点展示相对开始位置和持续时间；表格保留原始 ps。",
     ...reading(
       "已报告阶段如何落在统一的全局时间轴上？",
       "先看阶段顺序、重叠和持续时间，再查看精确 start/end ps。",
-      "S7 是统一执行宿主，不是 latency causal ranking；非法或超安全范围的区间失败关闭。",
+      "时间轴展示执行顺序，延迟归因请查看贡献排名。无效或超出安全范围的区间已隐藏。",
     ),
     rationale: "start/end 是真实时间区间，range bar 能同时显示顺序、重叠和持续时间。",
     unit: "ns",

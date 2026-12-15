@@ -17,7 +17,8 @@ import {
   type DeviceCountChange,
   type JsonObject,
 } from "./structured-input";
-import type { TopologyNodeType } from "./topology-node-types";
+import { topologyIllustration } from "./topology-illustration";
+import { topologyNodeLabel, type TopologyNodeType } from "./topology-node-types";
 
 const props = withDefaults(
   defineProps<{
@@ -230,7 +231,7 @@ function dropDevice(index: number) {
           :aria-describedby="!nodeTypeChoices.length ? 'device-inventory-capability-warning' : undefined"
         >
           <option v-for="choice in nodeTypeChoices" :key="choice.value" :value="choice.value">
-            {{ choice.label }}
+            {{ t(choice.label) }}
           </option>
         </select>
         <button
@@ -271,8 +272,12 @@ function dropDevice(index: number) {
             :title="deviceId(index)"
             @click="emit('select-device', deviceId(index))"
           >
+            <img :src="topologyIllustration(cellValue(index, 'device_type'))" alt="" width="44" height="22" />
             <strong>{{ deviceId(index) }}</strong>
-            <small>{{ cellValue(index, "group_id") || t("未分配") }}</small>
+            <small>
+              {{ t(topologyNodeLabel(cellValue(index, "device_type"))) }} ·
+              {{ cellValue(index, "group_id") || t("未分配") }}
+            </small>
           </button>
           <button
             type="button"

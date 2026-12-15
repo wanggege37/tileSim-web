@@ -248,8 +248,7 @@ export function buildValidationCoverage(bundle: ReportBundle): CoverageGroup[] {
             };
           },
           {
-            description:
-              "这是验证报告自身的误差预算条目；与 S8 校准产物中的 relative_error_budget 不是同一字段，两者不合并显示。",
+            description: "此处展示验证报告的误差预算。校准结果中的相对误差预算单独列出。",
           },
         ),
       ],

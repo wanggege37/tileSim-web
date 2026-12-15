@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, onUpdated, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
-import { layoutTopology, topologyNodeLabel } from "../../run-experiment";
-import type { ReplayDocument, ReplayRoute, ReplayTopologyLink } from "../model/types";
+import {
+  layoutTopology,
+  topologyNodeLabel,
+  topologyIllustration,
+  topologyIllustrationBounds,
+} from "../../run-experiment";
+import type { ReplayCollectiveStep, ReplayDocument, ReplayRoute, ReplayTopologyLink } from "../model/types";
 import type { ReplayLayerVisibility } from "../model/layers";
 import type { ReplayMode } from "../model/modes";
-import { subscribePlaybackCursor } from "../model/playback-clock";
+import { intervalIndex } from "../model/interval-index";
 import { intervalProgress } from "../model/playback";
 import ReplayVirtualList from "./ReplayVirtualList.vue";
 
@@ -17,8 +22,6 @@ const props = defineProps<{
   cursorPs?: string | null;
   visibleLayers?: ReplayLayerVisibility;
   mode?: ReplayMode;
-  /** While playback is running, beads travel the active reported link on a display clock. */
-  flowMotion?: boolean;
 }>();
 const emit = defineEmits<{ selectRoute: [routeId: string] }>();
 const layerVisible = (key: keyof ReplayLayerVisibility) => props.visibleLayers?.[key] ?? true;
@@ -42,10 +45,9 @@ const selectedRouteIndex = computed(() =>
 const routeById = computed(() => new Map(props.document.routes.map((route) => [route.routeId, route])));
 const fabricEventById = computed(() => new Map(props.document.fabricEvents.map((event) => [event.eventId, event])));
 const collectiveStepById = computed(() => new Map(props.document.collective.steps.map((step) => [step.stepId, step])));
-const NODE_HALF_WIDTH = 46;
-const NODE_HALF_HEIGHT = 22;
+const NODE_HALF_WIDTH = 55;
+const NODE_HALF_HEIGHT = 33;
 const MAX_VISIBLE_FLOW_TOKENS = 6;
-const FLOW_TRAVEL_MS = 1200;
 
 const stateLabel: Record<ReplayRoute["state"], string> = {
   available: "路径已报告",
@@ -93,8 +95,8 @@ const canvasFrame = computed(() => {
   const maxX = Math.max(...positions.map((position) => position.x)) + 96;
   const maxY = Math.max(...positions.map((position) => position.y)) + 84;
   return {
-    minX,
-    minY,
+    minX: minX - Math.max(0, 360 - maxX + minX) / 2,
+    minY: minY - Math.max(0, 280 - maxY + minY) / 2,
     width: Math.max(360, maxX - minX),
     height: Math.max(280, maxY - minY),
   };
@@ -119,10 +121,10 @@ const groupFrames = computed(() => {
     grouped.set(groupId, points);
   }
   return [...grouped.entries()].map(([id, points]) => {
-    const minX = Math.min(...points.map((point) => point.x)) - 64;
-    const maxX = Math.max(...points.map((point) => point.x)) + 64;
-    const minY = Math.min(...points.map((point) => point.y)) - 46;
-    const maxY = Math.max(...points.map((point) => point.y)) + 40;
+    const minX = Math.min(...points.map((point) => point.x)) - 72;
+    const maxX = Math.max(...points.map((point) => point.x)) + 72;
+    const minY = Math.min(...points.map((point) => point.y)) - 66;
+    const maxY = Math.max(...points.map((point) => point.y)) + 49;
     return { id, x: minX, y: minY, width: maxX - minX, height: maxY - minY };
   });
 });
@@ -137,20 +139,6 @@ function nodePosition(id: string) {
   return nodePositions.value.get(id) || null;
 }
 
-function isRouteActive(route: ReplayRoute, cursorPs = props.cursorPs) {
-  if (
-    !networkRouteRenderable(route) ||
-    !hasPhysicalPathEvidence(route) ||
-    !cursorPs ||
-    !route.timing ||
-    route.state !== "available" ||
-    !route.hasInterval
-  )
-    return false;
-  const cursor = BigInt(cursorPs);
-  return cursor >= BigInt(route.timing.startPs) && cursor < BigInt(route.timing.endPs);
-}
-
 function networkRouteRenderable(route: ReplayRoute) {
   return props.mode !== "network" || (route.actualPath.length >= 2 && route.events.length > 0);
 }
@@ -159,32 +147,44 @@ function hasPhysicalPathEvidence(route: ReplayRoute) {
   return route.state === "available" && route.actualPath.length >= 2 && route.events.length > 0;
 }
 
-function routeIsFocused(route: ReplayRoute) {
-  // Collective steps and Fabric records share the backend-reported phase_id.
-  // Joining on that identity lets a selected allreduce/allgather step light up
-  // its real route without deriving a path from topology or aggregate metrics.
-  const matchesCollectiveStep = Boolean(
-    selectedCollectivePhaseId.value && selectedCollectivePhaseId.value === route.phaseId,
-  );
-  return (
-    networkRouteRenderable(route) &&
-    hasPhysicalPathEvidence(route) &&
-    (props.selectedRouteId === route.routeId || matchesCollectiveStep || isRouteActive(route))
-  );
+const reportedRoutes = computed(() => displayRoutes.value.filter(hasPhysicalPathEvidence));
+const routeIndex = computed(() => intervalIndex(reportedRoutes.value.filter((route) => route.hasInterval)));
+const collectiveIndex = computed(() => intervalIndex(props.document.collective.steps));
+const fabricIndex = computed(() => intervalIndex(props.document.fabricEvents));
+// Fabric has no byte count of its own. Surface the recorded collective
+// payload only on a unique phase match with both endpoints in order.
+const stepByPhase = computed(() => {
+  const steps = new Map<string, ReplayCollectiveStep | null>();
+  for (const step of props.document.collective.steps) {
+    steps.set(step.phaseId, steps.has(step.phaseId) ? null : step);
+  }
+  return steps;
+});
+function reportedPayload(route: ReplayRoute | null) {
+  if (!layerVisible("collective") || !route?.phaseId) return null;
+  const step = stepByPhase.value.get(route.phaseId);
+  if (!step || step.sourceDevice !== route.actualPath[0] || step.destinationDevice !== route.actualPath.at(-1))
+    return null;
+  return step.bytes;
 }
-
-const selectedCollectivePhaseId = computed(() =>
-  showCollectiveEvidence() && layerVisible("collective")
-    ? props.document.collective.steps.find((step) => step.stepId === props.selectedCollectiveStepId)?.phaseId || null
-    : null,
-);
-
-const focusedRoutes = computed(() =>
-  layerVisible("fabric") ? props.document.routes.filter((route) => routeIsFocused(route)) : [],
-);
-const activeRoutes = computed(() =>
-  layerVisible("fabric") ? props.document.routes.filter((route) => isRouteActive(route)) : [],
-);
+const phaseRoutes = computed(() => {
+  const phases = new Map<string, ReplayRoute[]>();
+  for (const route of reportedRoutes.value) {
+    if (!route.phaseId) continue;
+    const routes = phases.get(route.phaseId) ?? [];
+    routes.push(route);
+    phases.set(route.phaseId, routes);
+  }
+  return phases;
+});
+const activeRoutes = computed(() => (layerVisible("fabric") ? routeIndex.value(props.cursorPs) : []));
+const focusedRoutes = computed(() => {
+  if (!layerVisible("fabric")) return [];
+  const route = props.selectedRouteId && routeById.value.get(props.selectedRouteId);
+  const phase = showCollectiveEvidence() && layerVisible("collective") && selectedCollectiveStep.value?.phaseId;
+  const selected = route && hasPhysicalPathEvidence(route) ? [route] : [];
+  return [...activeRoutes.value, ...selected, ...(phase ? (phaseRoutes.value.get(phase) ?? []) : [])];
+});
 const routeNodeIds = (routes: ReplayRoute[]) => new Set(routes.flatMap((route) => route.actualPath));
 const routeLinkIds = (routes: ReplayRoute[]) =>
   new Set(
@@ -211,41 +211,27 @@ type FlowReadout = {
   timing: FlowTiming | null;
 };
 
-function timingActive(timing: { type: "instant"; atPs: string } | FlowTiming, cursor: string | null) {
-  if (!cursor) return false;
-  if ("type" in timing) return BigInt(cursor) === BigInt(timing.atPs);
-  return BigInt(cursor) >= BigInt(timing.startPs) && BigInt(cursor) <= BigInt(timing.endPs);
-}
-
+const activeCollectiveSteps = computed(() =>
+  showCollectiveEvidence() && layerVisible("collective") ? collectiveIndex.value(props.cursorPs) : [],
+);
 const selectedCollectiveStep = computed(
   () => (props.selectedCollectiveStepId && collectiveStepById.value.get(props.selectedCollectiveStepId)) || null,
 );
 const currentCollectiveStep = computed(() =>
   showCollectiveEvidence() && layerVisible("collective")
-    ? selectedCollectiveStep.value ||
-      props.document.collective.steps.find((step) => timingActive(step.timing, props.cursorPs || null)) ||
-      null
+    ? selectedCollectiveStep.value || activeCollectiveSteps.value[0] || null
     : null,
 );
 
 function routeForPhase(phaseId: string | undefined) {
-  if (!phaseId) return null;
-  return (
-    props.document.routes.find(
-      (route) =>
-        networkRouteRenderable(route) &&
-        hasPhysicalPathEvidence(route) &&
-        route.phaseId === phaseId &&
-        route.actualPath.length >= 2,
-    ) || null
-  );
+  return phaseId ? (phaseRoutes.value.get(phaseId)?.[0] ?? null) : null;
 }
 
 const currentFabricEvent = computed(() => {
   if (!layerVisible("fabric")) return null;
   return (
     (props.selectedFabricEventId && fabricEventById.value.get(props.selectedFabricEventId)) ||
-    props.document.fabricEvents.find((event) => timingActive(event.timing, props.cursorPs || null)) ||
+    fabricIndex.value(props.cursorPs)[0] ||
     null
   );
 });
@@ -271,19 +257,17 @@ const currentFlow = computed<FlowReadout | null>(() => {
   if (!layerVisible("fabric")) return null;
   const route = fabricEvent
     ? routeById.value.get(fabricEvent.routeId) || null
-    : (props.selectedRouteId && routeById.value.get(props.selectedRouteId)) ||
-      props.document.routes.find((candidate) => isRouteActive(candidate)) ||
-      null;
-  if (route && (!networkRouteRenderable(route) || !hasPhysicalPathEvidence(route))) return null;
+    : (props.selectedRouteId && routeById.value.get(props.selectedRouteId)) || activeRoutes.value[0] || null;
+  if (route && !hasPhysicalPathEvidence(route)) return null;
   if (!fabricEvent && !route) return null;
   const path = route?.actualPath || [];
   return {
     kind: "fabric",
-    title: fabricEvent?.label || "已报告路径",
+    title: fabricEvent?.label || route?.collectiveAlgorithm || "已报告路径",
     phaseId: route?.phaseId,
     source: path[0] || null,
     destination: path.at(-1) || null,
-    bytes: null,
+    bytes: reportedPayload(route),
     route,
     timing: fabricEvent?.timing.type === "interval" ? fabricEvent.timing : route?.timing || null,
   };
@@ -341,126 +325,74 @@ function routePoints(route: ReplayRoute): Array<{ x: number; y: number }> | null
   return points.length >= 2 ? points : null;
 }
 
-function travelPoints(points: Array<{ x: number; y: number }>) {
-  if (points.length < 2) return points;
-  const first = trimRouteSegment(points[0], points[1]).source;
-  const last = trimRouteSegment(points[points.length - 2], points[points.length - 1]).destination;
-  return points.length === 2 ? [first, last] : [first, ...points.slice(1, -1), last];
-}
-
-function flowTravelProgress(key: string, now: number) {
-  let hash = 0;
-  for (let index = 0; index < key.length; index += 1) hash = (hash * 33 + key.charCodeAt(index)) >>> 0;
-  return ((now + (hash % FLOW_TRAVEL_MS)) % FLOW_TRAVEL_MS) / FLOW_TRAVEL_MS;
-}
-
-function tokenPositionForRoute(
-  route: ReplayRoute,
-  timing: FlowTiming,
-  cursorPs = props.cursorPs,
-  progressOverride?: number,
-): { x: number; y: number; angle: number } | null {
-  if (progressOverride === undefined && !cursorPs) return null;
-  const points = travelPoints(routePoints(route) || []);
-  if (points.length < 2) return null;
-  const progress = progressOverride ?? intervalProgress(cursorPs || "0", timing);
-  const segment = Math.min(points.length - 2, Math.floor(progress * (points.length - 1)));
-  const fraction = progress * (points.length - 1) - segment;
-  const from = points[segment];
-  const to = points[segment + 1];
-  return {
-    x: from.x + (to.x - from.x) * fraction,
-    y: from.y + (to.y - from.y) * fraction,
-    angle: (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI,
-  };
-}
-
-const activeCollectiveSteps = computed(() =>
-  showCollectiveEvidence() && layerVisible("collective")
-    ? props.document.collective.steps.filter((step) => timingActive(step.timing, props.cursorPs || null))
-    : [],
-);
 const activeFlowRoutes = computed(() => {
-  const routes = new Map<string, { route: ReplayRoute; timing: FlowTiming }>();
+  const flows = new Map<string, { route: ReplayRoute; timing: FlowTiming; collective?: string }>();
   for (const route of activeRoutes.value) {
-    if (route.timing) routes.set(route.routeId, { route, timing: route.timing });
+    if (route.timing) flows.set(route.routeId, { route, timing: route.timing });
   }
-  // A collective phase can be the only timing evidence for a joined route.
-  // Keep the path, but use the collective interval for its directional rail.
-  for (const step of activeCollectiveSteps.value) {
+  for (const step of layerVisible("fabric") ? activeCollectiveSteps.value : []) {
     const route = routeForPhase(step.phaseId);
-    if (route && !routes.has(route.routeId)) routes.set(route.routeId, { route, timing: step.timing });
+    if (!route || (route.hasInterval && !flows.has(route.routeId))) continue;
+    const timing = flows.get(route.routeId)?.timing ?? step.timing;
+    flows.set(route.routeId, { route, timing, collective: step.phaseLabel || step.collectiveId });
   }
-  return [...routes.values()];
+  return [...flows.values()].sort(
+    (a, b) => Number(b.route.routeId === props.selectedRouteId) - Number(a.route.routeId === props.selectedRouteId),
+  );
 });
 
-const activeRouteSegments = computed<ReplayRouteSegment[]>(() => {
-  const result: ReplayRouteSegment[] = [];
-  for (const { route } of activeFlowRoutes.value) {
-    const points = routePoints(route);
-    if (!points) continue;
-    for (let index = 0; index < points.length - 1; index += 1) {
-      const segment = trimRouteSegment(points[index], points[index + 1]);
-      result.push({
-        key: `${route.routeId}-${index}`,
-        routeId: route.routeId,
-        source: segment.source,
-        destination: segment.destination,
+const activePaths = computed(() =>
+  activeFlowRoutes.value.flatMap((flow) => {
+    const points = routePoints(flow.route);
+    if (!points) return [];
+    const segments: ReplayRouteSegment[] = [];
+    const routeId = flow.route.routeId;
+    for (let i = 1; i < points.length; i++) {
+      const segment = trimRouteSegment(points[i - 1], points[i]);
+      segments.push({ key: routeId + ":" + i, routeId, ...segment });
+    }
+    return [{ ...flow, segments }];
+  }),
+);
+const activeRouteSegments = computed(() => activePaths.value.flatMap((path) => path.segments));
+
+// The bead interpolates the reported interval over visible path length only.
+// Segment geometry is never used as per-hop timing evidence.
+function segmentLength(segment: ReplayRouteSegment) {
+  return Math.hypot(segment.destination.x - segment.source.x, segment.destination.y - segment.source.y);
+}
+const visibleFlowTokens = computed(() => {
+  const tokens: ReplayFlowToken[] = [];
+  for (const { route, timing, collective, segments } of activePaths.value.slice(0, MAX_VISIBLE_FLOW_TOKENS)) {
+    const total = segments.reduce((sum, segment) => sum + segmentLength(segment), 0);
+    let remaining = intervalProgress(props.cursorPs || "0", timing) * total;
+    for (const segment of segments) {
+      const length = segmentLength(segment);
+      if (remaining > length) {
+        remaining -= length;
+        continue;
+      }
+      const { source, destination } = segment;
+      const t = length ? remaining / length : 0;
+      const dx = destination.x - source.x;
+      const dy = destination.y - source.y;
+      tokens.push({
+        key: "route-" + route.routeId,
+        x: source.x + dx * t,
+        y: source.y + dy * t,
+        angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+        kind: collective ? "collective" : "fabric",
+        title: collective || route.routeId,
       });
+      break;
     }
   }
-  return result;
+  return layoutTokens(tokens);
 });
-
-function tokensForCursor(cursor: string | null, motionNow?: number): ReplayFlowToken[] {
-  if (!cursor) return [];
-  const result: ReplayFlowToken[] = [];
-  const seen = new Set<string>();
-  const collectiveSteps =
-    showCollectiveEvidence() && layerVisible("collective")
-      ? props.document.collective.steps.filter((step) => timingActive(step.timing, cursor))
-      : [];
-  const collectiveRouteIds = new Set(
-    collectiveSteps
-      .map((step) => routeForPhase(step.phaseId)?.routeId)
-      .filter((routeId): routeId is string => Boolean(routeId)),
-  );
-  for (const route of layerVisible("fabric") ? props.document.routes.filter(networkRouteRenderable) : []) {
-    if (!route.timing || !isRouteActive(route, cursor) || collectiveRouteIds.has(route.routeId)) continue;
-    const position = tokenPositionForRoute(
-      route,
-      route.timing,
-      cursor,
-      motionNow === undefined ? undefined : flowTravelProgress(route.routeId, motionNow),
-    );
-    if (!position || seen.has(route.routeId)) continue;
-    seen.add(route.routeId);
-    result.push({ key: `route-${route.routeId}`, ...position, title: route.routeId, kind: "fabric" });
-  }
-  for (const step of collectiveSteps) {
-    const route = routeForPhase(step.phaseId);
-    if (!route || seen.has(`collective-${step.stepId}`)) continue;
-    const position = tokenPositionForRoute(
-      route,
-      step.timing,
-      cursor,
-      motionNow === undefined ? undefined : flowTravelProgress(step.stepId, motionNow),
-    );
-    if (!position) continue;
-    seen.add(`collective-${step.stepId}`);
-    result.push({
-      key: `collective-${step.stepId}`,
-      ...position,
-      title: step.phaseLabel || step.collectiveId,
-      kind: "collective",
-    });
-  }
-  return result;
-}
 
 function layoutTokens(tokens: ReplayFlowToken[]) {
   const lanes = new Map<string, number>();
-  return tokens.slice(0, MAX_VISIBLE_FLOW_TOKENS).map((token) => {
+  return tokens.map((token) => {
     const laneKey = `${Math.round(token.angle)}:${Math.round(token.x / 24)}:${Math.round(token.y / 24)}`;
     const lane = lanes.get(laneKey) || 0;
     lanes.set(laneKey, lane + 1);
@@ -474,76 +406,6 @@ function layoutTokens(tokens: ReplayFlowToken[]) {
     };
   });
 }
-
-const flowTokenPositions = computed(() => tokensForCursor(props.cursorPs || null));
-const visibleFlowTokens = computed(() => layoutTokens(flowTokenPositions.value));
-
-const topologyRoot = ref<HTMLElement | null>(null);
-let unsubscribePlayback: (() => void) | null = null;
-let clockCursor: string | null = null;
-
-function paintTokenNodes(tokens: ReplayFlowToken[]) {
-  const nodes = topologyRoot.value?.querySelectorAll<SVGGElement>(".replay-topology__flow-token");
-  if (!nodes?.length) return;
-  const placed = new Map(tokens.map((token) => [token.key, token]));
-  nodes.forEach((node) => {
-    const token = placed.get(node.getAttribute("data-token") || "");
-    if (!token) return;
-    node.setAttribute("transform", `translate(${token.x} ${token.y}) rotate(${token.angle})`);
-  });
-}
-
-function paintTokens(cursor: string) {
-  clockCursor = cursor;
-  if (props.flowMotion) {
-    paintFlowMotion(performance.now());
-    return;
-  }
-  paintTokenNodes(layoutTokens(tokensForCursor(cursor)));
-}
-
-function paintFlowMotion(now: number) {
-  const cursor = clockCursor || props.cursorPs || null;
-  if (!cursor) return;
-  const tokens = tokensForCursor(cursor, now)
-    .slice(0, MAX_VISIBLE_FLOW_TOKENS)
-    .map((token) => {
-      let hash = 0;
-      for (let index = 0; index < token.key.length; index += 1) hash = (hash * 33 + token.key.charCodeAt(index)) >>> 0;
-      const shift = (hash % 3) - 1;
-      if (!shift) return token;
-      const radians = (token.angle * Math.PI) / 180;
-      const distance = shift * 11;
-      return {
-        ...token,
-        x: token.x - Math.sin(radians) * distance,
-        y: token.y + Math.cos(radians) * distance,
-      };
-    });
-  paintTokenNodes(tokens);
-}
-
-watch(
-  () => props.flowMotion,
-  (playing) => {
-    if (playing) return;
-    if (props.cursorPs) paintTokens(props.cursorPs);
-  },
-);
-
-onMounted(() => {
-  unsubscribePlayback = subscribePlaybackCursor(paintTokens);
-});
-onUpdated(() => {
-  if (props.flowMotion) {
-    paintFlowMotion(performance.now());
-    return;
-  }
-  if (clockCursor) paintTokens(clockCursor);
-});
-onBeforeUnmount(() => {
-  unsubscribePlayback?.();
-});
 
 const flowPathText = computed(() => {
   const flow = currentFlow.value;
@@ -634,7 +496,7 @@ watch(
 </script>
 
 <template>
-  <section ref="topologyRoot" class="replay-topology" aria-label="设备与链路回放" data-help-anchor="replay-evidence">
+  <section class="replay-topology" aria-label="设备与链路回放" data-help-anchor="replay-evidence">
     <header class="replay-topology__header">
       <div>
         <span class="section-kicker">{{ topologyHeading.kicker }}</span>
@@ -651,19 +513,19 @@ watch(
       </span>
     </header>
     <p v-if="!document.topology.nodes.length" class="replay-topology__empty">拓扑输入未报告；路径不会从配置推断。</p>
-    <div v-if="currentFlow" class="replay-flow-readout" aria-live="polite" :aria-label="flowAriaLabel">
+    <div v-if="currentFlow" class="replay-flow-readout" role="group" :aria-label="flowAriaLabel">
       <div class="replay-flow-readout__heading">
         <span class="section-kicker">当前数据流</span>
-        <strong>{{ currentFlow.title }}</strong>
+        <strong :title="currentFlow.title">{{ currentFlow.title }}</strong>
         <span class="replay-flow-readout__status">{{ flowStatusLabel }}</span>
       </div>
       <div class="replay-flow-readout__facts">
         <span>
           <small>方向</small>
-          <code>{{ flowPathText }}</code>
+          <code :title="flowPathText">{{ flowPathText }}</code>
         </span>
         <span>
-          <small>数据量</small>
+          <small>{{ currentFlow.kind === "fabric" && currentFlow.bytes !== null ? "集合数据量" : "数据量" }}</small>
           <code>{{ currentFlow.bytes === null ? "后端未报告" : `${currentFlow.bytes} bytes` }}</code>
         </span>
         <span v-if="currentFlow.kind === 'collective'">
@@ -672,7 +534,9 @@ watch(
         </span>
         <span v-else>
           <small>链路</small>
-          <code>{{ currentFlow.route?.linkIds.join(" → ") || "未报告" }}</code>
+          <code :title="currentFlow.route?.linkIds.join(' → ')">{{
+            currentFlow.route?.linkIds.join(" → ") || "未报告"
+          }}</code>
         </span>
         <span v-if="activeFlowRoutes.length">
           <small>同时活动流</small>
@@ -681,7 +545,7 @@ watch(
       </div>
     </div>
     <p v-else class="replay-flow-readout replay-flow-readout--empty" role="status">
-      播放或选择一条已报告路径后，这里会显示数据方向与数据量；未报告的 bytes 不会被推测。
+      当前时刻未报告活动数据流，可选择路径查看详情。
     </p>
     <div v-if="document.topology.nodes.length" class="replay-topology__canvas">
       <svg
@@ -714,8 +578,9 @@ watch(
         </defs>
         <g v-if="groupFrames.length" class="replay-topology__groups" data-layer="groups">
           <g v-for="frame in groupFrames" :key="frame.id">
-            <rect :x="frame.x" :y="frame.y" :width="frame.width" :height="frame.height" rx="8" />
-            <text :x="frame.x + 14" :y="frame.y + 20">{{ frame.id }}</text>
+            <rect :x="frame.x" :y="frame.y" :width="frame.width" :height="frame.height" rx="16" />
+            <circle :cx="frame.x + 16" :cy="frame.y + 16" r="3" fill="var(--accent)" />
+            <text :x="frame.x + 26" :y="frame.y + 20">{{ compactLabel(frame.id, 16) }}</text>
           </g>
         </g>
         <g v-if="layerVisible('topology')" class="replay-topology__links" data-layer="topology">
@@ -762,13 +627,21 @@ watch(
             v-for="node in document.topology.nodes"
             :key="node.id"
             :transform="`translate(${nodePosition(node.id)?.x || 0}, ${nodePosition(node.id)?.y || 0})`"
-            :class="{ 'is-highlighted': selectedPathIncludes(node.id), 'is-active': activePathIncludes(node.id) }"
+            :class="{
+              'is-highlighted': selectedPathIncludes(node.id),
+              'is-active': activePathIncludes(node.id),
+            }"
           >
             <title>{{ node.label }} · {{ topologyNodeLabel(node.deviceType) }}</title>
-            <rect x="-46" y="-22" width="92" height="44" rx="8" />
-            <text class="replay-topology__node-id" y="-2" text-anchor="middle">{{ compactLabel(node.label) }}</text>
-            <text y="14" text-anchor="middle" class="replay-topology__node-type">
-              {{ compactLabel(topologyNodeLabel(node.deviceType), 14) }}
+            <image :href="topologyIllustration(node.deviceType)" v-bind="topologyIllustrationBounds" />
+            <text
+              class="replay-topology__node-id"
+              :textLength="node.label.length > 12 ? 96 : undefined"
+              lengthAdjust="spacingAndGlyphs"
+              y="30"
+              text-anchor="middle"
+            >
+              {{ compactLabel(node.label) }}
             </text>
           </g>
         </g>
@@ -784,14 +657,16 @@ watch(
           <title>{{ token.title }}</title>
           <circle class="replay-topology__flow-trail" cx="-18" r="2.2" />
           <circle class="replay-topology__flow-trail replay-topology__flow-trail--mid" cx="-10" r="3.2" />
-          <circle class="replay-topology__flow-dot" r="5.5" />
+          <circle class="replay-topology__flow-halo" r="10" />
+          <circle class="replay-topology__flow-dot" r="6.5" />
+          <path class="replay-topology__flow-core" d="M-1.8 -3 3 0 -1.8 3Z" />
         </g>
       </svg>
     </div>
     <p v-if="document.topology.nodes.length" class="replay-topology__legend">
       <span v-if="groupFrames.length">实线是同一计算组，虚线是不同计算组。</span>
-      <span>播放时圆点沿当前已报告的活动链路流动，暂停后停在该时刻的位置。</span>
-      <span v-if="flowTokenPositions.length > visibleFlowTokens.length">
+      <span>光点按通信区间和路径长度插值，箭头表示传输方向。</span>
+      <span v-if="activePaths.length > visibleFlowTokens.length">
         同时有 {{ activeFlowRoutes.length }} 条活动流，图上画出 {{ visibleFlowTokens.length }} 条。
       </span>
     </p>
@@ -901,10 +776,11 @@ watch(
   color: var(--warning-ink, var(--warning));
 }
 .replay-flow-readout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 18px;
+  display: grid;
+  min-height: 106px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 8px;
   margin: 0 0 10px;
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
@@ -919,9 +795,12 @@ watch(
 }
 .replay-flow-readout__heading {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   gap: 6px 10px;
   align-items: baseline;
+}
+.replay-flow-readout__heading .section-kicker {
+  flex-shrink: 0;
 }
 .replay-flow-readout__heading strong {
   min-width: 0;
@@ -940,9 +819,10 @@ watch(
   white-space: nowrap;
 }
 .replay-flow-readout__facts {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px 16px;
+  min-width: 0;
 }
 .replay-flow-readout__facts span {
   display: flex;
@@ -951,6 +831,7 @@ watch(
   gap: 6px;
 }
 .replay-flow-readout__facts small {
+  flex-shrink: 0;
   color: var(--muted);
   font-size: 10px;
 }
@@ -967,9 +848,11 @@ watch(
   min-height: 240px;
   max-height: min(70vh, 760px);
   overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 15px;
   background:
-    linear-gradient(var(--surface-subtle), var(--surface-subtle)),
-    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 58%);
+    radial-gradient(var(--line) 0.8px, transparent 1px) center / 15px 15px,
+    radial-gradient(ellipse at 50% 38%, var(--accent-soft), var(--surface-subtle) 80%);
   overscroll-behavior: contain;
 }
 .replay-topology__legend {
@@ -981,7 +864,7 @@ watch(
   font-size: var(--text-xs);
 }
 .replay-topology__groups rect {
-  fill: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  fill: color-mix(in srgb, var(--surface) 79%, transparent);
   stroke: color-mix(in srgb, var(--line-strong) 75%, transparent);
   stroke-width: 1;
 }
@@ -991,13 +874,13 @@ watch(
 }
 .replay-topology__svg {
   display: block;
-  width: min(100%, var(--replay-canvas-width));
+  width: min(100%, calc(var(--replay-canvas-width) * 1.12));
   height: auto;
   margin-inline: auto;
   overflow: visible;
 }
 .replay-topology__links line {
-  stroke: color-mix(in srgb, var(--line-strong) 88%, var(--muted));
+  stroke: color-mix(in srgb, var(--line-strong) 78%, var(--surface));
   stroke-width: 1.75;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
@@ -1011,13 +894,13 @@ watch(
 }
 .replay-topology__links line.is-active {
   stroke: var(--accent);
-  stroke-width: 3.5;
+  stroke-width: 7;
+  stroke-opacity: 0.2;
 }
 .replay-topology__flow-link {
   stroke: var(--accent);
-  stroke-width: 1.75;
+  stroke-width: 2.4;
   stroke-linecap: round;
-  opacity: 0.72;
   vector-effect: non-scaling-stroke;
   marker-end: url(#replay-flow-arrow);
 }
@@ -1027,21 +910,23 @@ watch(
 .replay-topology__nodes g {
   color: var(--ink);
 }
-.replay-topology__nodes rect {
-  fill: var(--surface);
-  stroke: color-mix(in srgb, var(--line-strong) 70%, transparent);
-  stroke-width: 1;
+.replay-topology__nodes image {
+  filter: drop-shadow(0 3px 3px #11205433);
 }
-.replay-topology__nodes g.is-highlighted rect,
-.replay-topology__nodes g.is-active rect {
-  fill: var(--accent-soft);
-  stroke: var(--accent);
-  stroke-width: 1.5;
+.replay-topology__nodes :is(.is-highlighted, .is-active) image {
+  filter: drop-shadow(0 0 2px var(--on-accent)) drop-shadow(0 0 5px var(--accent));
+}
+.replay-topology__nodes :is(.is-highlighted, .is-active) {
+  color: var(--accent-ink);
 }
 .replay-topology__nodes text {
   fill: currentColor;
   font-size: 13px;
   font-weight: 650;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-linejoin: round;
+  stroke-width: 5px;
 }
 .replay-topology__flow-dot {
   fill: var(--accent);
@@ -1064,11 +949,6 @@ watch(
 .replay-topology__flow-core {
   fill: var(--on-accent, #fff);
   pointer-events: none;
-}
-.replay-topology__node-type {
-  fill: var(--muted) !important;
-  font-size: 10px !important;
-  font-weight: 500;
 }
 .replay-topology__routes {
   display: grid;
@@ -1184,6 +1064,9 @@ watch(
   .replay-route-row__path {
     grid-column: 1 / -1;
     grid-row: 1;
+  }
+  .replay-flow-readout {
+    min-height: 153px;
   }
   .replay-flow-readout__facts {
     grid-template-columns: minmax(0, 1fr);

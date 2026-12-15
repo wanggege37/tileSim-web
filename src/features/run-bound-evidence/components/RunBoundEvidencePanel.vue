@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { AlertTriangle, Braces, ChevronDown, GitBranch, Link2 } from "@lucide/vue";
 import { computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -9,6 +10,7 @@ import type { ReportBundle, RunInputs } from "../../../contracts/report-model";
 import { useI18n } from "../../../i18n";
 import { formatNumber } from "../../../lib/format";
 import { buildRunBoundEvidenceChain } from "../model";
+import { requestSelection, useAssistantSelection } from "../../agent-copilot-shell";
 import type { LosslessInteger } from "../../../contracts/report-model";
 import type { RunBoundAvailability, RunBoundEvidenceNode } from "../types";
 import PercentileSubjects from "./PercentileSubjects.vue";
@@ -26,6 +28,9 @@ const emit = defineEmits<{ requestSelected: [requestId: string] }>();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
+useAssistantSelection(() =>
+  requestSelection("execution", props.runId, props.bundle.metrics?.request_metrics, props.selectedRequestId),
+);
 
 const chain = computed(() =>
   buildRunBoundEvidenceChain({
@@ -238,7 +243,7 @@ function requestOptionLabel(index: number, isTailExplainedEntity: boolean) {
       <details v-if="chain.gaps.length" class="run-bound-gaps">
         <summary><AlertTriangle :size="16" />{{ t("关联契约与降级详情") }}</summary>
         <ul>
-          <li v-for="gap in chain.gaps" :key="gap">{{ t(gap) }}</li>
+          <li v-for="gap in chain.gaps" :key="gap">{{ reportLabel(t(gap)) }}</li>
         </ul>
       </details>
     </template>
@@ -252,7 +257,7 @@ function requestOptionLabel(index: number, isTailExplainedEntity: boolean) {
         <ChevronDown :size="17" />
       </summary>
       <div class="week8-execution-body">
-        <p>{{ t(chain.week8Execution.detail) }}</p>
+        <p>{{ reportLabel(t(chain.week8Execution.detail)) }}</p>
         <template v-if="chain.week8Execution.executionMode">
           <dl class="week8-execution-grid">
             <div>
@@ -281,7 +286,7 @@ function requestOptionLabel(index: number, isTailExplainedEntity: boolean) {
             </div>
             <div v-if="chain.week8Execution.provenance">
               <dt>{{ t("Trace 语义类型") }}</dt>
-              <dd>{{ chain.week8Execution.provenance.traceKind || t("后端未写出该字段") }}</dd>
+              <dd>{{ reportLabel(chain.week8Execution.provenance.traceKind) || t("后端未写出该字段") }}</dd>
             </div>
           </dl>
           <section v-if="chain.week8Execution.fallback" class="week8-execution-block">
@@ -393,7 +398,7 @@ function requestOptionLabel(index: number, isTailExplainedEntity: boolean) {
           <ArtifactEvidenceLink
             v-if="chain.week8Execution.reference"
             :source-path="chain.week8Execution.reference.sourcePath"
-            :label="chain.week8Execution.reference.label"
+            :label="reportLabel(chain.week8Execution.reference.label)"
           />
         </template>
       </div>

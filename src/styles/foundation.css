@@ -1,15 +1,15 @@
 :root {
-  --canvas: #eaf0f8;
+  --canvas: #f4f6fb;
   --panel: #ffffff;
-  --panel-strong: #f7faff;
-  --ink: #0d1c34;
-  --ink-soft: #293e5d;
-  --muted: #435670;
-  --line: #c9d6e6;
-  --line-strong: #7388a5;
-  --accent: #194baa;
-  --accent-hover: #123676;
-  --accent-soft: #dae8ff;
+  --panel-strong: #f9faff;
+  --ink: #151d36;
+  --ink-soft: #35415e;
+  --muted: #586582;
+  --line: #dee4ef;
+  --line-strong: #7887a2;
+  --accent: #4053d9;
+  --accent-hover: #3444c1;
+  --accent-soft: #ebefff;
   --accent-ink: var(--accent-hover);
   --on-accent: #ffffff;
   --blue: #345d93;
@@ -26,7 +26,7 @@
   /* Depth reads as three ordered tiers: resting surface, raised card, floating
      overlay. A wide soft blur over a short negative spread keeps the edge tight
      so panels still look engineered rather than glowing. */
-  --shadow: 0 1px 2px rgba(16, 30, 42, 0.05), 0 10px 26px -14px rgba(16, 30, 42, 0.16);
+  --shadow: 0 2px 4px #16245205, 0 8px 22px -12px #293d721a;
   --shadow-raised: 0 1px 3px rgba(16, 30, 42, 0.07), 0 20px 44px -18px rgba(16, 30, 42, 0.22);
   --shadow-overlay: 0 2px 6px rgba(16, 30, 42, 0.08), 0 34px 68px -22px rgba(16, 30, 42, 0.3);
   --shadow-hairline: 0 1px 2px rgba(16, 30, 42, 0.04);
@@ -44,24 +44,24 @@
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --lift: -1px;
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
-  --header-bg: #f8faff;
+  --header-bg: #f8f9fe;
   --surface: var(--canvas);
-  --surface-subtle: #f8faff;
-  --surface-muted: #edf2fa;
-  --surface-inset: #f1f5fc;
+  --surface-subtle: #f8f9fe;
+  --surface-muted: #eff2f9;
+  --surface-inset: #f2f5fb;
   --control-bg: var(--panel);
   --table-header: var(--surface-muted);
-  --nav: #eaf0fa;
-  --nav-soft: #dce8fc;
+  --nav: #ffffff;
+  --nav-soft: #edf0ff;
   --nav-text: var(--ink);
   --nav-text-soft: var(--ink-soft);
   --nav-muted: var(--muted);
-  --nav-border: #cad7e8;
+  --nav-border: #e1e6f1;
   --nav-brand-bg: transparent;
   --nav-glyph: var(--accent);
   --nav-button: var(--panel);
   --nav-button-hover: var(--surface-muted);
-  --nav-hover: #dce7f8;
+  --nav-hover: #f0f3fb;
   --nav-card: transparent;
   --nav-card-border: var(--nav-border);
   --nav-active-mark: var(--accent);
@@ -75,17 +75,17 @@
   --editor-border: #435a79;
   --editor-text: #e4edfb;
   --sidebar-width: 208px;
-  --radius-inset: 4px;
-  --radius-control: 6px;
-  --radius-panel: 10px;
-  --radius-overlay: 14px;
+  --radius-inset: 6px;
+  --radius-control: 9px;
+  --radius-panel: 16px;
+  --radius-overlay: 18px;
   --radius-pill: 999px;
-  --chart-series-1: #2269bd;
+  --chart-series-1: #5162de;
   --chart-series-2: #c65523;
-  --chart-series-3: #158762;
+  --chart-series-3: #10887e;
   --chart-series-4: #b35d4f;
   --chart-series-5: #727e8b;
-  --space-section: 20px;
+  --space-section: 18px;
   --space-panel: 20px;
   --font-sans: "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
   --font-mono: Consolas, "SFMono-Regular", "Microsoft YaHei UI", monospace;
@@ -405,7 +405,7 @@ summary:focus-visible {
   margin-left: var(--sidebar-width);
   min-width: 0;
 }
-@media (min-width: 1600px) {
+@media (min-width: 1280px) {
   .app-shell[data-agent-copilot-state="open"] .app-main,
   .app-shell[data-agent-copilot-state="expanded"] .app-main,
   .app-shell[data-agent-copilot-state="collapsed"] .app-main {

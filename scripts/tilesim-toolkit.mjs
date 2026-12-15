@@ -52,7 +52,7 @@ export async function createToolkitZip() {
 
   await addDirectory(files, path.join(root, "tools/tilesim-toolkit"), "");
   await addDirectory(files, path.join(root, "skills/tilesim-cli"), "tilesim-cli");
-  for (const name of ["tilesim.mjs", "login.mjs", "commands.generated.json"]) {
+  for (const name of ["tilesim.mjs", "login.mjs", "run-summary.mjs", "json-pointer.mjs", "commands.generated.json"]) {
     files[`tilesim-cli/tools/tilesim-cli/${name}`] = await readFile(path.join(root, "tools/tilesim-cli", name));
   }
   await addDirectory(

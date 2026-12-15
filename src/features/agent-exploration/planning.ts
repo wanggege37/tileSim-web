@@ -1,4 +1,3 @@
-import type { AgentIntentResponse } from "../../contracts/bridge-api";
 import type { PageContextEnvelope } from "../../entities/agent-orchestration";
 
 export type ExplorationPlanningStatus = "needs_clarification" | "unsupported" | "ready";
@@ -40,7 +39,7 @@ function hasFixedResource(context: PageContextEnvelope, key: string): boolean {
 /** Read-only exploration preflight. Recommendations are never request values. */
 export function planExplorationPreflight(
   context: PageContextEnvelope,
-  intent: Pick<AgentIntentResponse, "exploration_objective">,
+  intent: { exploration_objective?: { metric_path: string; direction: string } | null },
 ): ExplorationPlanningResult {
   const missing: string[] = [];
   const recommendations: { field: string; value: string; reason: string }[] = [];

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vBarReveal } from "../lib/bar-reveal";
+import { reportLabel } from "../lib/subsystem-labels";
 import { Activity, ChevronDown, Network, ShieldCheck, Target, Waves } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import ArtifactEvidenceLink from "./ArtifactEvidenceLink.vue";
@@ -9,6 +11,7 @@ import "../styles/workbench.css";
 import RecordPager from "./ui/RecordPager.vue";
 import { useRecordPage } from "./ui/useRecordPage";
 import { buildFabricAnalysis } from "../features/f7-analysis";
+import { useAssistantSelection } from "../features/agent-copilot-shell";
 import {
   buildFabricCompositionVisualizations,
   executionLayerName,
@@ -56,6 +59,13 @@ const activeDomainIndex = computed(() => selectedDomainIndex.value ?? priorityDo
 const selectedDomain = computed(() =>
   activeDomainIndex.value == null ? null : domains.value[activeDomainIndex.value] || null,
 );
+useAssistantSelection(() => ({
+  page: "metrics",
+  runId: state.runId,
+  kind: "网络域",
+  label: selectedDomain.value?.domain_id,
+  sourcePath: selectedDomain.value?.evidence.sourcePath ?? null,
+}));
 watch(
   () => state.bundle.metrics,
   () => {
@@ -85,7 +95,7 @@ function semanticField(field: string, value: unknown) {
 }
 
 function moduleBinding(value: string | undefined) {
-  return value && /^S[0-6]$/.test(value) ? executionLayerName(value) : value || t("不适用");
+  return value && /^S[0-9]$/.test(value) ? executionLayerName(value) : reportLabel(value) || t("不适用");
 }
 </script>
 
@@ -367,6 +377,7 @@ function moduleBinding(value: string | undefined) {
           <div class="utilization-track">
             <span
               v-if="utilizationWidth(domain.utilization_ratio)"
+              v-bar-reveal
               :style="{ width: utilizationWidth(domain.utilization_ratio)! }"
             ></span>
           </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Beaker, ChevronDown, ChevronRight } from "@lucide/vue";
 import StatusPill from "./StatusPill.vue";
+import { reportLabel } from "../lib/subsystem-labels";
 import { bundleIdentity } from "../lib/reports";
 import { useDashboard } from "../store/dashboard";
 import { useI18n } from "../i18n";
@@ -22,10 +23,10 @@ const { t } = useI18n();
     <component :is="compact ? 'div' : 'details'" :class="{ 'evidence-technical-disclosure': !compact }">
       <summary v-if="!compact">{{ t("技术边界") }}<ChevronDown :size="15" /></summary>
       <div class="evidence-technical-content">
-        <code>{{ bundleIdentity(state.bundle) }}</code>
+        <code>{{ reportLabel(bundleIdentity(state.bundle)) }}</code>
         <div class="evidence-path">
-          <span>{{ runSummary.range_label || t("边界未知") }}</span
-          ><ChevronRight :size="14" /><span>{{ runSummary.host_path || t("宿主未知") }}</span>
+          <span>{{ reportLabel(runSummary.range_label) || t("边界未知") }}</span
+          ><ChevronRight :size="14" /><span>{{ reportLabel(runSummary.host_path) || t("宿主未知") }}</span>
         </div>
         <div class="evidence-tags">
           <StatusPill :value="evidence.sourceMode" />

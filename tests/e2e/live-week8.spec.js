@@ -182,9 +182,9 @@ test("deployed Week 8 Bridge exposes the formal F8 schema-driven experiment surf
   await expect(schemaPanel).toContainText(manifest.schema_set_revision, { timeout: 30_000 });
   await expect(schemaPanel).toContainText(descriptor.descriptor_revision);
   await expect(schemaPanel).toContainText("controls · json");
-  await expect(schemaPanel).toContainText("built_in_synthetic · strict_s6_manifest");
+  await expect(schemaPanel).toContainText("内置合成负载 · 严格校验的网络配置清单");
   await expect(schemaPanel).toContainText("supported");
-  await expect(schemaPanel).toContainText("S3=not_exposed");
+  await expect(schemaPanel).toContainText("内存资源 · 暂未开放参数");
   await expect(schemaPanel).toContainText("real_trace=unavailable");
   await expect(page.locator("[data-field-path]")).toHaveCount(13);
 
@@ -292,7 +292,7 @@ test("deployed semantic glossary remains bilingual, traceable, and readable at b
     waitUntil: "domcontentloaded",
   });
   await expect(page.getByRole("heading", { name: "请求执行路线" })).toBeVisible({ timeout: 30_000 });
-  await page.locator(".flow-node").filter({ hasText: "S0" }).click();
+  await page.locator(".flow-node").filter({ hasText: "工作负载抽象与负载描述语言模块" }).click();
   const provenance = page.locator('.visualization-panel[data-chart-kind="matrix"]');
   await expect(provenance).toContainText("输入来源模式");
   await expect(provenance).toContainText("人工生成 Trace");

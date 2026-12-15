@@ -14,6 +14,7 @@ export interface ArtifactPointerSource {
 
 const artifactAliases: Record<string, string> = {
   run: "run-result",
+  "run-result": "run-result",
   metrics: "metrics",
   validation: "validation",
   tail: "tail-cause-chain",

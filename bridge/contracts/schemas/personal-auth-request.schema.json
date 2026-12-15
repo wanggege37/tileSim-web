@@ -12,6 +12,10 @@
       "maxLength": 40,
       "description": "After NFKC normalization and trim, use letters, digits, underscores, dots or hyphens."
     },
+    "remember_me": {
+      "type": "boolean",
+      "description": "Keep this device signed in for seven days. False uses a browser session cookie. Omission keeps the original short session policy."
+    },
     "password": {
       "type": "string",
       "minLength": 8,

@@ -116,7 +116,18 @@ describe("overview workbench", () => {
 
   it("shows the demo warning next to the result while keeping the compact boundary free of duplicate identity", () => {
     state.isDemo = true;
+    state.bundle.run.summary = {
+      trace_name: "s1-runtime-example::events",
+      range_label: "S1->S6",
+      host_path: "S7",
+      runtime_event_count: 0,
+      fabric_record_count: 147,
+    };
     const wrapper = mount(OverviewView);
+    expect(wrapper.get(".finding-panel").text()).toContain("0 条调度记录 · 147 条网络记录");
+    expect(wrapper.get(".evidence-path").text()).toContain("推理调度 → 网络执行");
+    expect(wrapper.get(".overview-lead").text()).not.toMatch(/\bs\d\b/i);
+    expect(state.bundle.run.summary.range_label).toBe("S1->S6");
     expect(wrapper.get(".overview-lead__status").text()).toContain("示例数据 · 未执行");
     expect(wrapper.find(".evidence-strip .evidence-identity").exists()).toBe(false);
     expect(wrapper.get(".overview-report-details .evidence-tags").exists()).toBe(true);

@@ -63,8 +63,8 @@ class PersonalAccountHttpTest(unittest.TestCase):
         with psycopg.connect(self.admin_dsn, autocommit=True) as db:
             db.execute(f'CREATE SCHEMA "{self.schema}"')
         self.dsn = make_conninfo(self.admin_dsn, options=f"-c search_path={self.schema}")
-        self.root = Path(self.temp.name) / "new-state"
-        self.static = Path(self.temp.name) / "static"
+        self.root = Path(self.temp.name).resolve() / "new-state"
+        self.static = Path(self.temp.name).resolve() / "static"
         self.static.mkdir()
         (self.static / "index.html").write_text("<title>TileSim</title>", encoding="utf8")
         self.store = PersonalStore(self.dsn)
@@ -190,7 +190,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 builder = builder.add_extension(san, critical=False)
             return builder.sign(ca_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
 
-        folder = Path(self.temp.name)
+        folder = Path(self.temp.name).resolve()
         self.ca = folder / "test-ca.pem"
         self.ca.write_bytes(certificate(issuer, ca_key.public_key(), True))
         chain = folder / "loopback.pem"
@@ -214,7 +214,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
         (run_dir / "run-result.json").write_bytes(json.dumps(artifact).encode())
         server.update_run_metadata(run_dir, status="completed")
         server.runs.clear()
-        folder = Path(self.temp.name) / "extracted"
+        folder = Path(self.temp.name).resolve() / "extracted"
         with zipfile.ZipFile(Path(os.environ["TILESIM_TEST_PERSONAL_DIST"]) / "downloads/tilesim-toolkit.zip") as kit:
             kit.extractall(folder)
         cli = folder / "tilesim-cli/tools/tilesim-cli/tilesim.mjs"
@@ -495,7 +495,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 role("tilesim_http")
                 self.store.verify(self.root, self.static)
                 credentials = b'{"username":"scientist","password":"test password"}'
-                token = authenticate(self.store, "register", credentials, "")
+                token, _ = authenticate(self.store, "register", credentials, "")
                 owner = self.store.session(token)
                 user = owner["user_id"]
                 key = self.reserve_sample(owner, 1)
@@ -514,7 +514,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 denied("SELECT digest FROM tilesim_sessions")
                 denied("SELECT * FROM tilesim_cli_grants")
                 role("tilesim_http")
-                token = authenticate(self.store, "login", credentials, "")
+                token, _ = authenticate(self.store, "login", credentials, "")
                 self.assertEqual(self.store.review_runs(token, user, "", "")["runs"][0]["run_id"], key)
                 self.store.approve_cli(user, token, self.origin, secrets.token_hex(32), "read")
                 role("tilesim_account_ops")
@@ -522,7 +522,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 self.store.approve_password_reset(user, request)
                 self.assertTrue(self.store.account_audit(user)["requires_reset"])
                 role("tilesim_http")
-                current = authenticate(self.store, "reset-password", json.dumps(reset).encode(), "")
+                current, _ = authenticate(self.store, "reset-password", json.dumps(reset).encode(), "")
                 self.assertFalse(self.store.session(current)["can_review_runs"])
                 role("tilesim_account_ops")
                 self.store.set_enabled(user, False)
@@ -817,6 +817,47 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 db.execute(f"UPDATE tilesim_sessions SET {column}=now()-interval '{age}'")
             self.assertEqual(self.request("/api/runs", token=current)[0], 401)
 
+    def test_remembered_login_and_short_session_are_independent(self):
+        credentials = {"username": "returning", "password": "correct horse battery"}
+        status, account, response = self.request("/api/auth/register", method="POST",
+            body={**credentials, "remember_me": True})
+        self.assertEqual(status, 200)
+        self.assertIn("Max-Age=604800", response["Set-Cookie"])
+        remembered = response["Set-Cookie"].split(";", 1)[0].split("=", 1)[1]
+        with self.store.connect() as db:
+            db.execute("UPDATE tilesim_sessions SET issued_at=now()-interval '2 days', last_seen=now()-interval '1 day'")
+        status, _, response = self.request("/api/auth/login", method="POST", body={**credentials, "remember_me": False})
+        self.assertEqual(status, 200)
+        self.assertNotIn("Max-Age", response["Set-Cookie"])
+        temporary = response["Set-Cookie"].split(";", 1)[0].split("=", 1)[1]
+        with self.store.connect() as db:
+            db.execute("UPDATE tilesim_sessions SET last_seen=now()-interval '31 minutes' WHERE NOT remembered")
+        self.assertEqual(self.request("/api/auth/session", token=temporary)[0], 401)
+        self.assertEqual(self.request("/api/auth/session", token=remembered)[1], account)
+        run_id = self.reserve_sample(account, 9)
+        self.assertTrue(self.store.stream_allowed(remembered, run_id))
+        self.assertIsNotNone(self.store.approve_cli(account["user_id"], remembered, self.origin, secrets.token_hex(32), "read"))
+        with self.store.connect() as db:
+            db.execute("UPDATE tilesim_sessions SET issued_at=now()-interval '7 days' WHERE remembered")
+        self.assertFalse(self.store.stream_allowed(remembered, run_id))
+        self.assertEqual(self.request("/api/auth/session", token=remembered)[0], 401)
+        for bad in ("true", 1, None):
+            self.assertEqual(self.request("/api/auth/login", method="POST", body={**credentials, "remember_me": bad})[0], 400)
+
+    def test_session_upgrade_keeps_existing_short_sessions_and_runs(self):
+        account, token = self.register("existing")
+        run_id = self.reserve_sample(account, 8)
+        with self.store.connect() as db:
+            db.execute("ALTER TABLE tilesim_sessions DROP COLUMN remembered")
+            db.execute("UPDATE tilesim_installation SET revision=5")
+        self.assertTrue(self.store.upgrade_sessions(self.root, self.static))
+        self.assertFalse(self.store.upgrade_sessions(self.root, self.static))
+        self.store.verify(self.root, self.static)
+        self.assertEqual(self.store.session(token), account)
+        self.assertTrue(self.store.owns(account, run_id))
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT remembered FROM tilesim_sessions").fetchone(), (False,))
+
     def test_anonymous_openapi_operations(self):
         # Contract-wide coverage against the in-process personal handler and a disposable installation.
         spec = json.loads((Path(__file__).parent / "contracts" / "openapi.json").read_text(encoding="utf8"))
@@ -963,7 +1004,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
         primary = run_dir / "run-result.json"
         primary.write_bytes(body)
         (run_dir / "unindexed.json").write_text("{}", encoding="ascii")
-        base = Path(self.temp.name)
+        base = Path(self.temp.name).resolve()
         backup = (self.store, self.root, self.static, base / "db-backup", base / "file-backup")
         with self.assertRaises(ValueError):
             offline_backup(*backup)
@@ -1010,7 +1051,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 self.assertEqual(restored.reservation(account, "stable-run-key")[0], run_id)
                 self.assertEqual((root / "runs" / run_id / primary.name).read_bytes(), body)
                 self.assertFalse((root / "runs" / run_id / "unindexed.json").exists())
-                new_token = authenticate(restored, "login",
+                new_token, _ = authenticate(restored, "login",
                     b'{"username":"scientist","password":"correct horse battery"}', "")
                 self.assertEqual(restored.session(new_token), account)
                 with restored.connect() as conn:

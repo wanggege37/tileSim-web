@@ -44,6 +44,8 @@ test("the ZIP installs both skills with a standalone CLI and reporting templates
       },
     );
     assert.match(stdout, /run create/);
+    assert.match(stdout, /run summary/);
+    assert.match(stdout, /run compare/);
     assert.match(stdout, /auth login/);
     await access(path.join(skill, "tools", "tilesim-cli", "login.mjs"));
     assert.match(await readFile(path.join(skill, "SKILL.md"), "utf8"), /references\/reporting\.md/);

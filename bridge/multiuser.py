@@ -37,6 +37,10 @@ def main():
         store.initialize(root)
         print("New personal-workspace database and state root initialized.")
         return
+    if sys.argv[1:] == ["upgrade-sessions"]:
+        changed = store.upgrade_sessions(root, static)
+        print("Updated personal sessions to revision 6." if changed else "Personal sessions already current.")
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "lookup-account":
         store.verify(root, static)
         print(json.dumps(store.lookup_account(unicodedata.normalize("NFKC", sys.argv[2].strip())), ensure_ascii=False))
@@ -76,7 +80,7 @@ def main():
         print("Restored into a new isolated installation. No sessions were restored.")
         return
     if sys.argv[1:]:
-        raise SystemExit("Usage: multiuser.py [init | lookup-account NAME | approve-reset UUID | disable-account UUID | enable-account UUID | account-audit UUID [BEFORE] | grant-run-admin UUID | revoke-run-admin UUID | backup DB_DIR FILE_DIR | restore-rehearsal DB_DIR FILE_DIR SHA256]")
+        raise SystemExit("Usage: multiuser.py [init | upgrade-sessions | lookup-account NAME | approve-reset UUID | disable-account UUID | enable-account UUID | account-audit UUID [BEFORE] | grant-run-admin UUID | revoke-run-admin UUID | backup DB_DIR FILE_DIR | restore-rehearsal DB_DIR FILE_DIR SHA256]")
     if not static.is_absolute() or 'name="tilesim-entry" content="personal"' not in (static / "index.html").read_text(encoding="utf-8"):
         raise SystemExit("Build the personal Web entry with pnpm build:personal first")
     port = os.environ.get("TILESIM_WEB_PORT", "")

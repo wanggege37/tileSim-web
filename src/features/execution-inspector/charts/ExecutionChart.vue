@@ -14,6 +14,7 @@ const emit = defineEmits<{ rowSelected: [index: number] }>();
 const host = ref<HTMLDivElement | null>(null);
 let chart: EChartsType | null = null;
 let observer: ResizeObserver | null = null;
+let visibilityObserver: IntersectionObserver | null = null;
 let appearanceObserver: MutationObserver | null = null;
 let disposed = false;
 let pendingFrame: number | null = null;
@@ -21,14 +22,14 @@ let renderPending = false;
 let resizePending = false;
 
 function renderChart() {
-  if (disposed || !host.value) return;
+  if (disposed || !host.value || visibilityObserver) return;
   if (!chart) {
     chart = init(host.value, undefined, { renderer: "svg" });
     chart.on("click", (event) => {
       if (typeof event.dataIndex === "number") emit("rowSelected", event.dataIndex);
     });
   }
-  chart.setOption(chartOption(props.visualization), true);
+  chart.setOption(chartOption(props.visualization), { notMerge: true });
 }
 
 function scheduleUpdate(render: boolean, resize = false) {
@@ -49,9 +50,30 @@ function scheduleUpdate(render: boolean, resize = false) {
 onMounted(async () => {
   await nextTick();
   if (disposed || !host.value) return;
-  renderChart();
+  if (typeof IntersectionObserver !== "undefined" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    visibilityObserver = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      visibilityObserver?.disconnect();
+      visibilityObserver = null;
+      renderChart();
+    });
+    visibilityObserver.observe(host.value);
+  } else {
+    renderChart();
+  }
   if (typeof ResizeObserver !== "undefined" && host.value) {
-    observer = new ResizeObserver(() => scheduleUpdate(false, true));
+    observer = new ResizeObserver((entries) => {
+      // ResizeObserver delivers an initial notification even for a chart
+      // already at the right size. Resizing then would cancel its entrance.
+      if (!chart || !host.value) return;
+      if (
+        entries?.length &&
+        chart.getWidth() === host.value.clientWidth &&
+        chart.getHeight() === host.value.clientHeight
+      )
+        return;
+      scheduleUpdate(false, true);
+    });
     observer.observe(host.value);
   }
   if (typeof MutationObserver !== "undefined") {
@@ -74,6 +96,7 @@ onBeforeUnmount(() => {
   if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
   pendingFrame = null;
   observer?.disconnect();
+  visibilityObserver?.disconnect();
   appearanceObserver?.disconnect();
   chart?.dispose();
   chart = null;

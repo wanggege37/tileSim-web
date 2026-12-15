@@ -38,7 +38,7 @@ def package(dist, output, backend_revision):
         for name in ["index.html", "downloads/tilesim-toolkit.zip"]:
             add(dist / name, "dist/" + name)
         for path in (dist / "assets").iterdir():
-            if path.suffix in (".css", ".js", ".woff2", ".png", ".svg"):
+            if path.suffix in (".css", ".js", ".woff2", ".png", ".svg", ".webp"):
                 add(path, "dist/assets/" + path.name)
         for name in ["multiuser.py", "server.py", "requirements-multiuser.txt"]:
             add(ROOT / "bridge" / name, "bridge/" + name)
@@ -50,7 +50,7 @@ def package(dist, output, backend_revision):
         for name in ["bridge.env.example", "tilesim-personal.service", "nginx.conf.in", "check_release.py", "build_backend.py"]:
             add(ROOT / "deploy/personal" / name, "ops/" + name)
         info = {
-            "kind": "tilesim.personal.candidate.v1", "db_revision": 5,
+            "kind": "tilesim.personal.candidate.v1", "db_revision": 6,
             "web_base_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
             "web_source": "working_tree", "backend_revision": backend_revision, "schema_set_revision": revision,
         }

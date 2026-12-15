@@ -12,6 +12,7 @@ import { semanticFieldPresentation, semanticValuePresentation } from "../present
 
 const ExecutionChart = defineAsyncComponent(() => import("../charts/ExecutionChart.vue"));
 const props = defineProps<{ visualization: LayerVisualization; compact?: boolean; showBoundary?: boolean }>();
+const emit = defineEmits<{ rowSelected: [label: string] }>();
 const { t } = useI18n();
 const records = computed(() => props.visualization.rows);
 const { page, pages, visibleRecords } = useRecordPage(records);
@@ -35,6 +36,10 @@ const showTable = computed(() =>
 );
 const selectedRowIndex = ref<number | null>(null);
 const selectedRow = computed(() => (selectedRowIndex.value === null ? null : chartRows.value[selectedRowIndex.value]));
+function selectRow(index: number) {
+  selectedRowIndex.value = index;
+  if (selectedRow.value?.sourcePath) emit("rowSelected", selectedRow.value.label);
+}
 const matrixRows = computed(() =>
   props.visualization.kind === "matrix"
     ? visibleRecords.value.map((row) => ({ row, field: semanticFieldPresentation(row.label, row.values[0]) }))
@@ -87,7 +92,7 @@ function display(value: string | number | null, index: number) {
         v-show="!tableView"
         :visualization="chartVisualization"
         :style="{ height: chartHeight }"
-        @row-selected="selectedRowIndex = $event"
+        @row-selected="selectRow"
       />
       <template v-if="!tableView">
         <RecordPager

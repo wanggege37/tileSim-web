@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel } from "../../../lib/subsystem-labels";
 import { computed } from "vue";
 import RecordPager from "../../../components/ui/RecordPager.vue";
 import { useRecordPage } from "../../../components/ui/useRecordPage";
@@ -62,8 +63,8 @@ function emptyNote() {
               :key="`${entry.key}-${props.list.columns[index]?.key ?? index}`"
               :class="{ numeric: props.list.columns[index]?.numeric, mono: props.list.columns[index]?.mono }"
             >
-              <code v-if="cell.text !== null && props.list.columns[index]?.mono">{{ cell.text }}</code>
-              <span v-else-if="cell.text !== null">{{ cell.text }}</span>
+              <code v-if="cell.text !== null && props.list.columns[index]?.mono">{{ reportLabel(cell.text) }}</code>
+              <span v-else-if="cell.text !== null">{{ reportLabel(cell.text) }}</span>
               <AvailabilityBadge v-else :availability="cell.availability" compact />
             </td>
           </tr>

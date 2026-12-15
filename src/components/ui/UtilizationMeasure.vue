@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vBarReveal } from "../../lib/bar-reveal";
 import { computed } from "vue";
 
 const props = defineProps<{ value?: number | null; text: string }>();
@@ -12,7 +13,7 @@ const width = computed(() =>
 <template>
   <div class="utilization-measure">
     <span class="utilization-measure__track" aria-hidden="true">
-      <span v-if="width !== null" :style="{ width }"></span>
+      <span v-if="width !== null" v-bar-reveal :style="{ width }"></span>
     </span>
     <strong>{{ text }}</strong>
   </div>

@@ -1,165 +1,28 @@
 <script setup lang="ts">
+import { Sparkles } from "@lucide/vue";
+import { useI18n } from "../../i18n";
 import { computed, markRaw, nextTick, onMounted, shallowRef, watch } from "vue";
-import type { PageContextEnvelope } from "../../entities/agent-context";
 import AgentCopilotErrorBoundary from "./AgentCopilotErrorBoundary.vue";
-import type {
-  AgentHarnessOperationProjection,
-  AgentHarnessOptimizationDetail,
-  AgentHarnessOptimizationSession,
-  AgentHarnessBatchDetail,
-  AgentHarnessBatchSession,
-} from "../../lib/api/agent-harness";
-import type {
-  AgentHarnessDraftTaskCenterItem,
-  AgentHarnessExecutionTaskCenterItem,
-  AgentHarnessTaskCenterItem,
-  AgentHarnessToolTimelineItem,
-} from "../agent-harness";
-import type {
-  AgentCopilotPanelState,
-  AgentCopilotSubmitPayload,
-  AgentSessionSummary,
-  AgentTypedBlock,
-} from "../../entities/agent-orchestration";
-import type { ExplorationDetail, ExplorationPlanningState } from "../agent-exploration";
+import type { AgentCopilotPanelState } from "./types";
+import type { AssistantFocus } from "./focus";
+import type { EvidenceQueryContext } from "../run-evidence";
 
+const { t } = useI18n();
 type LazyAgentCopilotModule = { default: object };
-
-const props = withDefaults(
-  defineProps<{
-    modelValue?: AgentCopilotPanelState;
-    context: PageContextEnvelope | null;
-    blocks: readonly AgentTypedBlock[];
-    flowResumePending?: boolean;
-    currentTask?: string;
-    statusLabel?: string;
-    initialWidth?: number;
-    focusOnOpen?: boolean;
-    loader?: () => Promise<LazyAgentCopilotModule>;
-    /** Whether the current page can accept parameter edits (prototype). */
-    allowParameterEdit?: boolean;
-    /** True while a streamed assistant answer is still arriving. */
-    busy?: boolean;
-    /** Whether this Bridge publishes an assistant model channel at all. */
-    modelChannel?: boolean;
-    /** The model identities the channel publishes; empty means the list could not be read. */
-    modelCatalogue?: readonly string[];
-    /** The identity the next answer will use. */
-    modelSelected?: string;
-    /** True while the catalogue is being read or a switch is being applied. */
-    modelPending?: boolean;
-    sessions?: readonly AgentSessionSummary[];
-    activeSessionId?: string;
-    persistenceError?: boolean;
-    retentionNotice?: string;
-    harnessAvailable?: boolean;
-    harnessProjection?: AgentHarnessOperationProjection | null;
-    harnessToolTimeline?: readonly AgentHarnessToolTimelineItem[];
-    harnessTaskCenter?: readonly AgentHarnessTaskCenterItem[];
-    harnessDrafts?: readonly AgentHarnessDraftTaskCenterItem[];
-    harnessExecutions?: readonly AgentHarnessExecutionTaskCenterItem[];
-    optimizationSessions?: readonly AgentHarnessOptimizationSession[];
-    optimizationDetail?: AgentHarnessOptimizationDetail | null;
-    optimizationPending?: boolean;
-    optimizationCreatePending?: boolean;
-    batchSessions?: readonly AgentHarnessBatchSession[];
-    batchDetail?: AgentHarnessBatchDetail | null;
-    batchPending?: boolean;
-    batchCreatePending?: boolean;
-    explorationDetail?: ExplorationDetail | null;
-    explorationPlanning?: ExplorationPlanningState | null;
-    explorationPending?: boolean;
-  }>(),
-  {
-    modelValue: "closed",
-    currentTask: "当前页面助手",
-    flowResumePending: false,
-    statusLabel: "可以开始",
-    initialWidth: 420,
-    focusOnOpen: false,
-    loader: undefined,
-    allowParameterEdit: false,
-    busy: false,
-    modelChannel: false,
-    modelCatalogue: () => [],
-    modelSelected: "",
-    modelPending: false,
-    sessions: () => [],
-    activeSessionId: "",
-    persistenceError: false,
-    retentionNotice: "",
-    harnessAvailable: true,
-    harnessProjection: null,
-    harnessToolTimeline: () => [],
-    harnessTaskCenter: () => [],
-    harnessDrafts: () => [],
-    harnessExecutions: () => [],
-    optimizationSessions: () => [],
-    optimizationDetail: null,
-    optimizationPending: false,
-    optimizationCreatePending: false,
-    batchSessions: () => [],
-    batchDetail: null,
-    batchPending: false,
-    batchCreatePending: false,
-    explorationDetail: null,
-    explorationPlanning: null,
-    explorationPending: false,
-  },
-);
-
+const props = defineProps<{
+  modelValue: AgentCopilotPanelState;
+  available: boolean;
+  context: EvidenceQueryContext;
+  page: string;
+  runId: string;
+  against?: string;
+  focus?: AssistantFocus;
+  locked: boolean;
+}>();
 const emit = defineEmits<{
   "update:modelValue": [state: AgentCopilotPanelState];
-  submit: [payload: AgentCopilotSubmitPayload];
-  answer: [payload: { question_id: string; option_id: string; serialized_value: string }];
-  apply: [blockId: string];
-  "report-confirm": [blockId: string];
-  "flow-resume": [
-    payload: {
-      blockId: string;
-      action: "clarify_intent" | "confirm_report" | "confirm_draft" | "cancel" | "reject";
-      intent?: "explain" | "existing_run_analysis" | "user_report" | "configuration_draft";
-    },
-  ];
-  "navigation-confirm": [blockId: string];
-  "navigation-cancel": [blockId: string];
-  cancel: [];
   resize: [width: number];
-  /** The user picked one of the published model identities. */
-  "select-model": [model: string];
-  /** The user asked for the model catalogue to be read again. */
-  "refresh-models": [];
-  "new-session": [];
-  "select-session": [sessionId: string];
-  "delete-session": [sessionId: string];
-  "clear-all-sessions": [];
-  start: [task: "capabilities" | "configure" | "analyze"];
-  "execution-cancel": [operationId: string];
-  "execution-retry": [operationId: string];
-  "execution-resume": [operationId: string];
-  "optimization-approve": [sessionId: string, candidateId: string];
-  "optimization-pause": [sessionId: string];
-  "optimization-resume": [sessionId: string];
-  "optimization-retry": [sessionId: string];
-  "optimization-cancel": [sessionId: string];
-  "optimization-create": [
-    payload: { objectivePath: string; direction: "minimize" | "maximize"; baseConfigText: string },
-  ];
-  "batch-approve": [batchId: string];
-  "batch-start": [batchId: string];
-  "batch-pause": [batchId: string];
-  "batch-resume": [batchId: string];
-  "batch-retry": [batchId: string];
-  "batch-cancel": [batchId: string];
-  "batch-create": [payload: { candidateSetText: string; objectivePath: string; direction: "minimize" | "maximize" }];
-  "exploration-authorize": [];
-  "exploration-pause": [];
-  "exploration-resume": [];
-  "exploration-cancel": [];
-  "exploration-planning-confirm": [];
-  "exploration-planning-dismiss": [];
 }>();
-
 const state = shallowRef<AgentCopilotPanelState>(props.modelValue);
 const component = shallowRef<object | null>(null);
 const componentKey = shallowRef(0);
@@ -192,10 +55,10 @@ async function ensureLoaded(): Promise<void> {
   loading.value = true;
   loadError.value = false;
   try {
-    const module = await (props.loader || defaultLoader)();
+    const module = await defaultLoader();
     setLoadedComponent(module.default);
     await nextTick();
-    if (props.focusOnOpen) await shell.value?.focusComposer?.();
+    await shell.value?.focusComposer?.();
   } catch {
     loadError.value = true;
   } finally {
@@ -234,10 +97,6 @@ function retryLoad(): void {
   void ensureLoaded();
 }
 
-function forwardOptimizationApprove(sessionId: string, candidateId: string): void {
-  emit("optimization-approve", sessionId, candidateId);
-}
-
 function retryBoundary(): void {
   componentKey.value += 1;
 }
@@ -256,12 +115,13 @@ onMounted(() => {
       ref="trigger"
       class="agent-copilot-entry__trigger"
       type="button"
-      aria-label="打开 TileSim 助手"
+      :aria-label="t('打开 TileSim 助手')"
+      :title="t('打开 TileSim 助手')"
       aria-controls="tilesim-agent-copilot"
       :aria-expanded="state !== 'closed'"
       @click="open"
     >
-      打开 TileSim 助手
+      <Sparkles :size="21" aria-hidden="true" />
     </button>
 
     <aside v-if="loading && !shouldMount" class="agent-copilot-entry__loading" aria-label="TileSim 助手" role="status">
@@ -289,79 +149,17 @@ onMounted(() => {
           :key="componentKey"
           ref="shell"
           :model-value="state"
+          :available="available"
           :context="context"
-          :blocks="blocks"
-          :flow-resume-pending="flowResumePending"
-          :current-task="currentTask"
-          :status-label="statusLabel"
-          :initial-width="initialWidth"
-          :allow-parameter-edit="allowParameterEdit"
-          :busy="busy"
-          :model-channel="modelChannel"
-          :model-catalogue="modelCatalogue"
-          :model-selected="modelSelected"
-          :model-pending="modelPending"
-          :sessions="sessions"
-          :active-session-id="activeSessionId"
-          :persistence-error="persistenceError"
-          :retention-notice="retentionNotice"
-          :harness-available="harnessAvailable"
-          :harness-projection="harnessProjection"
-          :harness-tool-timeline="harnessToolTimeline"
-          :harness-task-center="harnessTaskCenter"
-          :harness-drafts="harnessDrafts"
-          :harness-executions="harnessExecutions"
-          :optimization-sessions="optimizationSessions"
-          :optimization-detail="optimizationDetail"
-          :optimization-pending="optimizationPending"
-          :optimization-create-pending="optimizationCreatePending"
-          :batch-sessions="batchSessions"
-          :batch-detail="batchDetail"
-          :batch-pending="batchPending"
-          :batch-create-pending="batchCreatePending"
-          :exploration-detail="explorationDetail"
-          :exploration-planning="explorationPlanning"
-          :exploration-pending="explorationPending"
+          :page="page"
+          :run-id="runId"
+          :against="against"
+          :focus="focus"
+          :locked="locked"
           @update:model-value="setState"
-          @submit="emit('submit', $event)"
-          @answer="emit('answer', $event)"
-          @apply="emit('apply', $event)"
-          @report-confirm="emit('report-confirm', $event)"
-          @flow-resume="emit('flow-resume', $event)"
-          @navigation-confirm="emit('navigation-confirm', $event)"
-          @navigation-cancel="emit('navigation-cancel', $event)"
-          @cancel="emit('cancel')"
           @resize="emit('resize', $event)"
-          @select-model="emit('select-model', $event)"
-          @refresh-models="emit('refresh-models')"
-          @new-session="emit('new-session')"
-          @select-session="emit('select-session', $event)"
-          @delete-session="emit('delete-session', $event)"
-          @clear-all-sessions="emit('clear-all-sessions')"
-          @start="emit('start', $event)"
-          @execution-cancel="emit('execution-cancel', $event)"
-          @execution-retry="emit('execution-retry', $event)"
-          @execution-resume="emit('execution-resume', $event)"
-          @optimization-approve="forwardOptimizationApprove"
-          @optimization-pause="emit('optimization-pause', $event)"
-          @optimization-resume="emit('optimization-resume', $event)"
-          @optimization-retry="emit('optimization-retry', $event)"
-          @optimization-cancel="emit('optimization-cancel', $event)"
-          @optimization-create="emit('optimization-create', $event)"
-          @batch-approve="emit('batch-approve', $event)"
-          @batch-start="emit('batch-start', $event)"
-          @batch-pause="emit('batch-pause', $event)"
-          @batch-resume="emit('batch-resume', $event)"
-          @batch-retry="emit('batch-retry', $event)"
-          @batch-cancel="emit('batch-cancel', $event)"
-          @batch-create="emit('batch-create', $event)"
-          @exploration-authorize="emit('exploration-authorize')"
-          @exploration-pause="emit('exploration-pause')"
-          @exploration-resume="emit('exploration-resume')"
-          @exploration-cancel="emit('exploration-cancel')"
-          @exploration-planning-confirm="emit('exploration-planning-confirm')"
-          @exploration-planning-dismiss="emit('exploration-planning-dismiss')"
-        />
+          ><slot
+        /></component>
       </AgentCopilotErrorBoundary>
     </div>
   </div>
@@ -391,34 +189,26 @@ onMounted(() => {
   right: 16px;
   bottom: 16px;
   margin: 0;
-  min-height: 42px;
-  padding: 8px 13px 8px 38px;
-  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line-strong));
-  border-radius: 10px;
-  color: var(--nav-text);
-  background: var(--nav);
-  box-shadow: var(--shadow-raised);
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid #8f9aff;
+  border-radius: 50%;
+  color: white;
+  background: linear-gradient(135deg, #6983ff, #4b43d4 75%);
+  box-shadow:
+    inset 0 1px 2px #ffffff50,
+    0 4px 18px #3a42cd42;
   cursor: pointer;
-  font-weight: 600;
+  transition:
+    transform var(--motion-base) var(--ease-emphasized),
+    box-shadow var(--motion-base);
 }
-
-.agent-copilot-entry__trigger::before {
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  margin-left: -27px;
-  border-radius: 7px;
-  color: var(--nav);
-  background: var(--hero-accent, var(--accent));
-  content: "✦";
-  font-size: 13px;
-  line-height: 20px;
-  text-align: center;
-}
-
 .agent-copilot-entry__trigger:hover {
-  border-color: var(--accent);
-  background: var(--nav-soft);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 22px #3a42cd66;
 }
 
 .agent-copilot-entry__panel-host {
@@ -472,5 +262,4 @@ onMounted(() => {
   background: var(--panel);
   cursor: pointer;
 }
-
 </style>

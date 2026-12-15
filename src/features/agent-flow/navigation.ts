@@ -1,4 +1,4 @@
-import type { PageContextEnvelope } from "../../entities/agent-context";
+import type { PageContextEnvelope } from "../../entities/agent-orchestration";
 import { agentPageDirectory } from "../../entities/navigation/model";
 
 /**

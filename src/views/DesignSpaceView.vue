@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportLabel, subsystemLabel } from "../lib/subsystem-labels";
 import { ArrowRight, ChevronDown, GitCompareArrows, Layers3, Route } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
 import ArtifactEvidenceLink from "../components/ArtifactEvidenceLink.vue";
@@ -158,7 +159,7 @@ function displayedKnobValue(value: unknown, availability: string) {
                       :aria-label="t('查看方案详情：{id}', { id: row.candidate_id })"
                       @click="inspectCandidate(candidateIndex)"
                     >
-                      {{ row.name || row.candidate_id }}
+                      {{ reportLabel(row.name) || row.candidate_id }}
                     </button>
                     <small v-if="row.name && row.name !== row.candidate_id">{{ row.candidate_id }}</small>
                   </div>
@@ -181,7 +182,7 @@ function displayedKnobValue(value: unknown, availability: string) {
         <summary>
           <span class="candidate-detail-rank">#{{ candidate.final_rank ?? "—" }}</span>
           <span>
-            <strong>{{ candidate.name || candidate.candidate_id }}</strong>
+            <strong>{{ reportLabel(candidate.name) || candidate.candidate_id }}</strong>
             <small>{{ candidate.candidate_id }} · {{ t("分析排名") }} #{{ candidate.analytical_rank ?? "—" }}</small>
           </span>
           <StatusPill :value="candidate.resolved_fidelity" />
@@ -250,7 +251,7 @@ function displayedKnobValue(value: unknown, availability: string) {
               </div>
               <div>
                 <dt>{{ t("晋升依据") }}</dt>
-                <dd>{{ candidate.promotion_reason || t("未报告") }}</dd>
+                <dd>{{ reportLabel(candidate.promotion_reason) || t("未报告") }}</dd>
               </div>
               <div>
                 <dt>{{ t("排名变化") }}</dt>
@@ -294,7 +295,7 @@ function displayedKnobValue(value: unknown, availability: string) {
               </div>
             </dl>
             <p v-if="candidate.first_state_divergence?.state_schema" class="candidate-detail-note">
-              state schema: <code>{{ candidate.first_state_divergence.state_schema }}</code>
+              state schema: <code>{{ reportLabel(candidate.first_state_divergence.state_schema) }}</code>
             </p>
             <dl class="candidate-run-links">
               <div v-if="candidate.navigation">
@@ -426,7 +427,7 @@ function displayedKnobValue(value: unknown, availability: string) {
               </div>
               <div>
                 <dt>claim scope</dt>
-                <dd>{{ candidate.claim_scope_summary || report.claim_scope_summary || t("未报告") }}</dd>
+                <dd>{{ reportLabel(candidate.claim_scope_summary || report.claim_scope_summary) || t("未报告") }}</dd>
               </div>
             </dl>
             <dl v-if="candidateLinks(candidate).length" class="candidate-run-links candidate-run-links--evidence">
@@ -460,11 +461,11 @@ function displayedKnobValue(value: unknown, availability: string) {
               v-for="(item, itemIndex) in candidate.subsystem_attribution"
               :key="`${item.subsystem}-${item.reason}-${itemIndex}`"
             >
-              <strong>{{ item.subsystem || "unknown" }} · {{ item.reason || "reported" }}</strong>
+              <strong>{{ subsystemLabel(item.subsystem) }} · {{ item.reason || "reported" }}</strong>
               <span v-if="item.score_ps !== undefined && item.score_ps !== null"
                 >{{ formatNumber(item.score_ps) }} ps</span
               >
-              <p>{{ item.detail }}</p>
+              <p>{{ reportLabel(item.detail) }}</p>
             </div>
           </section>
         </div>
@@ -512,7 +513,7 @@ function displayedKnobValue(value: unknown, availability: string) {
             <strong>{{ capabilityTitle(capability) }}</strong>
             <StatusPill :value="capability.availability" />
           </header>
-          <p>{{ capabilityDetail(capability) }}</p>
+          <p>{{ reportLabel(capabilityDetail(capability)) }}</p>
           <ArtifactEvidenceLink v-if="capability.sourcePath" :source-path="capability.sourcePath" />
           <small v-if="capability.opaqueValues.length">
             {{ t("检测到 {count} 个 opaque link；仅原样显示，不解析。", { count: capability.opaqueValues.length }) }}
@@ -565,7 +566,7 @@ function displayedKnobValue(value: unknown, availability: string) {
             </div>
             <div>
               <dt>claim scope</dt>
-              <dd>{{ report.candidate_allowed_claim_scope || t("未报告") }}</dd>
+              <dd>{{ reportLabel(report.candidate_allowed_claim_scope) || t("未报告") }}</dd>
             </div>
             <div>
               <dt>design-space lane</dt>
@@ -585,13 +586,13 @@ function displayedKnobValue(value: unknown, availability: string) {
             </div>
             <div v-if="report.manifest_validation_detail">
               <dt>{{ t("校验说明") }}</dt>
-              <dd>{{ report.manifest_validation_detail }}</dd>
+              <dd>{{ reportLabel(report.manifest_validation_detail) }}</dd>
             </div>
             <div>
               <dt>{{ t("Fidelity 解析") }}</dt>
               <dd>
                 {{ report.resolved_fidelity_scope_status || "unknown" }} ·
-                {{ report.resolved_fidelity_dominant_subsystem || "unknown" }} ·
+                {{ subsystemLabel(report.resolved_fidelity_dominant_subsystem) }} ·
                 {{ report.resolved_fidelity_dominant_resolution || "unknown" }}
               </dd>
             </div>
@@ -605,7 +606,7 @@ function displayedKnobValue(value: unknown, availability: string) {
             <p v-for="item in report.analytical_vs_des_disagreements" :key="item.candidate_id">
               <strong>{{ item.candidate_id }}</strong>
               <span>#{{ item.analytical_rank }} <ArrowRight :size="13" /> #{{ item.des_rank }}</span>
-              <small>{{ item.detail }}</small>
+              <small>{{ reportLabel(item.detail) }}</small>
             </p>
           </div>
           <p v-else class="design-empty-note">{{ t("本次候选没有报告 Analytical/DES 排名变化。") }}</p>

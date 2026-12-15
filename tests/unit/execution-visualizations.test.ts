@@ -86,10 +86,12 @@ describe("execution visualization selection", () => {
 describe("S7 stage timeline", () => {
   it("preserves raw ps values while converting safe relative positions to ns", () => {
     const timeline = buildStageTimeline([
-      { stage_id: "runtime", subsystem: "S1", start_time_ps: "90071992547409930", end_time_ps: "90071992547410930" },
-      { stage_id: "fabric", subsystem: "S6", start_time_ps: "90071992547410930", end_time_ps: "90071992547412930" },
+      { stage_id: "s1_runtime", subsystem: "S1", start_time_ps: "90071992547409930", end_time_ps: "90071992547410930" },
+      { stage_id: "s6_fabric", subsystem: "S6", start_time_ps: "90071992547410930", end_time_ps: "90071992547412930" },
     ]);
     expect(timeline.kind).toBe("timeline");
+    expect(timeline.rows.map((row) => row.label)).toEqual(["推理调度", "网络执行"]);
+    expect(timeline.rows[1].sourcePath).toBe("execution-envelope:/stages/1");
     expect(timeline.rows[0].values).toEqual([0, 1]);
     expect(timeline.rows[1].values).toEqual([1, 2]);
     expect(timeline.rows[0].rawValues).toEqual(["90071992547409930", "90071992547410930"]);
