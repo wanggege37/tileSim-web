@@ -4,6 +4,15 @@ from psycopg.types.json import Jsonb
 
 PAGE_SIZE = 25
 
+# Both history lists use the same indexed-input check. The config endpoint verifies the files.
+COPY_AVAILABLE_SQL = """CASE WHEN metadata->>'input_mode' IN ('controls','json','skill')
+    AND metadata->>'scenario_id' IN ('s1_des_example','pd_disaggregation_example')
+    AND coalesce(metadata->>'design_space_mode','built_in_synthetic')='built_in_synthetic'
+    AND NOT (metadata ? 'execution_input_summary')
+    AND (SELECT count(*) FROM tilesim_artifacts a WHERE a.run_id=r.run_id
+         AND artifact_id IN ('input-topology','input-runtime-trace'))=2
+    THEN true ELSE false END"""
+
 
 def start(store, run, config):
     with store.connect() as db:
@@ -24,19 +33,13 @@ def finish(store, run):
 def page(store, viewer, query, source, status, page_number):
     # A later import of an anonymous result must not count as a second execution.
     with store.connect() as db:
-        rows = db.execute("""
+        rows = db.execute(f"""
             WITH items AS (
               SELECT run_id,created_at,metadata->>'status' AS status,metadata->>'scenario_id' AS scenario,
                      coalesce(metadata->>'run_name','') AS title,owner_id,metadata->>'fidelity_policy' AS fidelity,
                      CASE metadata->>'input_mode' WHEN 'skill' THEN 'skill' WHEN 'skill_import' THEN 'import'
                          ELSE 'web' END AS source,
-                     CASE WHEN metadata->>'input_mode' IN ('controls','json','skill')
-                          AND metadata->>'scenario_id' IN ('s1_des_example','pd_disaggregation_example')
-                          AND coalesce(metadata->>'design_space_mode','built_in_synthetic')='built_in_synthetic'
-                          AND NOT (metadata ? 'execution_input_summary')
-                          AND (SELECT count(*) FROM tilesim_artifacts a WHERE a.run_id=r.run_id
-                               AND artifact_id IN ('input-topology','input-runtime-trace'))=2
-                          THEN true ELSE false END AS available
+                     {COPY_AVAILABLE_SQL} AS available
               FROM tilesim_runs r WHERE deleted_at IS NULL
                 AND NOT EXISTS (SELECT 1 FROM tilesim_direct_history d WHERE d.run_id=r.run_id)
               UNION ALL

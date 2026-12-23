@@ -12,6 +12,8 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
+from repositories.shared_history import COPY_AVAILABLE_SQL
+
 REVISION = 8
 REMEMBER_SECONDS = 7 * 24 * 60 * 60
 SHORT_SESSION_SECONDS = 8 * 60 * 60
@@ -413,8 +415,9 @@ class PersonalStore:
 
     def history(self, identity):
         with self.connect() as db:
-            return [row[0] for row in db.execute("""
-                SELECT metadata FROM tilesim_runs WHERE owner_id=%s AND workspace_id=%s AND deleted_at IS NULL
+            return [dict(metadata, can_copy=available) for metadata, available in db.execute(f"""
+                SELECT metadata, {COPY_AVAILABLE_SQL} FROM tilesim_runs r
+                WHERE owner_id=%s AND workspace_id=%s AND deleted_at IS NULL
                 ORDER BY created_at DESC,run_id DESC LIMIT 20
             """, (identity["user_id"], identity["workspace_id"]))]
 
