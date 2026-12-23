@@ -4318,7 +4318,19 @@ def persisted_run(run_id: str) -> dict | None:
 
 
 def public_run(run: dict) -> dict:
-    return run_repository.public_run(run)
+    result = run_repository.public_run(run)
+    if (PERSONAL_STORE is not None and result.get("status") == "failed"
+            and result.get("cli_cause") == "S1 runtime lowering produced no execution nodes"
+            and result.get("input_mode") in {"json", "controls"}):
+        # Called after owner scoping. Use only the exact, indexed trace, never the current template.
+        run_id = result["run_id"]
+        directory = safe_run_directory(run_id)
+        entry = PERSONAL_STORE.index(run_id).get("input-runtime-trace")
+        if directory and entry:
+            issue = execution.historical_admission_issue(directory / "input-runtime-trace.json", entry)
+            if issue:
+                result["error"] = issue
+    return result
 
 
 def idempotency_key_for(handler: SimpleHTTPRequestHandler) -> str:
@@ -5299,7 +5311,7 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                     nested_schema_identity=DESIGN_SPACE_CANDIDATES_SCHEMA_V2,
                 )
             runtime = overrides.get("runtime", {})
-            if scenario_id == "s1_des_example" and {"kv_capacity_tokens", "initial_kv_tokens", "kv_admission_watermark"} & runtime.keys():
+            if scenario_id in {"s1_des_example", "pd_disaggregation_example"} and {"kv_capacity_tokens", "initial_kv_tokens", "kv_admission_watermark"} & runtime.keys():
                 trace = read_json_file(SCENARIOS[scenario_id]["trace"])
                 if trace:
                     execution.validate_template_kv_admission(trace, runtime)

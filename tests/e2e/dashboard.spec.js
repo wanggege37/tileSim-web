@@ -4492,6 +4492,81 @@ test("online scheduling preflight binds controls and filters verified batch memb
   expect(errors).toEqual([]);
 });
 
+test("KV admission rejection shows the required and available tokens before a run is created", async ({ page }) => {
+  const fixture = fixtureCase("synthetic-s1-s6-complete");
+  const failures = await openFixture(page, fixture, "experiment", { tracePackageRunHandler: () => {} });
+  await page.route("**/api/runs", (route) =>
+    route.request().method() !== "POST"
+      ? route.fallback()
+      : route.fulfill({
+          status: 400,
+          json: {
+            request_id: "req-kv",
+            error: {
+              code: "invalid_request",
+              field_path: "/overrides/runtime/kv_capacity_tokens",
+              message: "KV admission blocked: minimum 256, available 230, limit 486, initial 256, capacity 512.",
+            },
+          },
+        }),
+  );
+  await page.locator("button.run-submit").click();
+  const warning = page.locator(".submit-failed");
+  await expect(warning).toContainText("最小请求需要 256 个 Token，当前仅可用 230 个");
+  await expect(warning).toContainText("/overrides/runtime/kv_capacity_tokens");
+  await expect(warning).toContainText("请增大 KV 容量或减少初始占用");
+  await warning.getByRole("button", { name: "运行诊断" }).click();
+  const dialog = page.getByRole("dialog", { name: "失败原因" });
+  await dialog.locator("summary").click();
+  await expect(dialog.getByText("req-kv", { exact: true })).toBeVisible();
+  expect(failures).toEqual([]);
+});
+
+test("failed simulation keeps the cause available at submission and in history after reload", async ({ page }) => {
+  const fixture = fixtureCase("synthetic-s1-s6-complete");
+  const failures = await openFixture(page, fixture, "experiment", { tracePackageRunHandler: () => {} });
+  const failed = {
+    run_id: runId,
+    run_name: "Rejected request",
+    status: "failed",
+    failure_code: "cli_nonzero_exit",
+    cli_error_code: "range_execution_failed",
+    cli_cause: "S1 runtime lowering produced no execution nodes",
+    cli_field_path: "/requests/2/kv_tokens",
+    cli_next_action: "Check the input trace.",
+    exit_code: 1,
+  };
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST" ? route.fallback() : route.fulfill({ json: { runs: [failed] } }),
+  );
+  await page.route("**/api/runs/*/events", (route) =>
+    route.fulfill({ contentType: "text/event-stream", body: `id: 2\nevent: run\ndata: ${JSON.stringify(failed)}\n\n` }),
+  );
+  await page.locator("button.run-submit").click();
+  const warning = page.locator(".submit-failed");
+  await expect(warning).toContainText("S1 调度阶段没有生成可执行节点");
+  await expect(warning).toContainText("/requests/2/kv_tokens");
+  await expect(page.locator("button.run-submit")).toBeEnabled();
+  await warning.getByRole("button", { name: "运行诊断" }).click();
+  const dialog = page.getByRole("dialog", { name: "失败原因" });
+  await expect(dialog).toContainText("range_execution_failed");
+  await dialog.locator("summary").click();
+  await expect(dialog.getByText(failed.cli_cause, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "运行记录", exact: true }).click();
+  await expect(page.locator(".failure-link")).toBeVisible();
+  await page.reload({ waitUntil: "commit" });
+  await page.locator(".failure-link").click();
+  await expect(dialog).toContainText("S1 调度阶段没有生成可执行节点");
+  await dialog.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText(failed.cli_next_action, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".failure-link")).toBeFocused();
+  await expect(page.locator(".run-actions .button")).toBeDisabled();
+  expect(failures).toEqual([]);
+});
+
 test("registered workload checks inputs once and reopens verified execution evidence", async ({ page }) => {
   const fixture = {
     ...fixtureCase("synthetic-s1-s6-complete"),

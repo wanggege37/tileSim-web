@@ -1,5 +1,6 @@
 import { bridgeApi, type ApiRun, type CreateRunRequest } from "../../lib/api";
 
+export { RunFailureError } from "../../lib/api/run-events";
 export { BridgeApiError } from "../../lib/api";
 export { default as DesignSpaceInputPanel } from "./DesignSpaceInputPanel.vue";
 export { default as ExperimentCapabilityPanel } from "./ExperimentCapabilityPanel.vue";

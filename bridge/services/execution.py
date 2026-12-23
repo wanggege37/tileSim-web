@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from contracts.validation import RequestValidationError
+from contracts.validation import RequestValidationError, kv_admission_issue
 from services import workloads
 from services.run_intake import RUN_INTAKE_ISSUE_FIELDS
 from services.operator_execution import consumption_error, source_semantics
@@ -134,6 +134,27 @@ def validated_cli_failure(report: object, *, attribution_requested: bool) -> dic
     return {"cli_" + field: report.get(field, "") for field in fields}
 
 
+def workload_failure(directory: Path, stderr: bytes | str) -> tuple[str, dict]:
+    """Extract the failed step and bounded CLI fields, never the private runner receipt."""
+    text = stderr.decode("utf8", errors="replace") if isinstance(stderr, bytes) else stderr
+    match = re.match(r"WORKLOAD_INTAKE_REJECTED: (generate|inspect|run) failed;", text or "")
+    if not match:
+        return "Workload input rejected before evidence publication.", {}
+    stage = match.group(1)
+    reason = f"Workload {stage} step failed."
+    output = directory / "result" / (stage + ".stdout")
+    try:
+        if output.is_symlink() or not output.is_file() or output.stat().st_size > 1024 * 1024:
+            return reason, {}
+        data = json.loads(output.read_bytes())
+        if not isinstance(data, dict) or data.get("status") != "failed":
+            return reason, {}
+        fields = validated_cli_failure(data, attribution_requested=False)
+        return reason, {k: v[:4000] for k, v in fields.items() if v and str(directory) not in v}
+    except (OSError, ValueError, RecursionError):
+        return reason, {}
+
+
 def bind_topology_contract(topology: dict, run_id: str, *, default_source_mode: str) -> dict:
     """Bind a run-local topology artifact without inferring domain joins in the browser."""
     provenance = topology.get("provenance")
@@ -178,20 +199,25 @@ def bind_topology_contract(topology: dict, run_id: str, *, default_source_mode: 
 
 def validate_template_kv_admission(trace: dict, overrides: dict) -> None:
     """Reject a controlled template whose initial KV is too full to admit any request."""
-    policy = {**trace["policy"], **overrides}
-    capacity = policy["kv_capacity_tokens"]
-    limit = math.floor(capacity * policy.get("kv_admission_watermark", 1))
-    available = limit - policy.get("initial_kv_tokens", 0)
-    minimum = min(request["kv_tokens"] for request in trace["requests"])
-    if available < minimum:
-        field = next(
-            key for key in ("kv_capacity_tokens", "kv_admission_watermark", "initial_kv_tokens")
-            if key in overrides
-        )
-        raise RequestValidationError(
-            f"Template needs at least {minimum} free KV tokens for admission; {max(0, available)} are available.",
-            f"/overrides/runtime/{field}",
-        )
+    issue = kv_admission_issue(trace, overrides)
+    if issue:
+        raise issue
+
+
+def historical_admission_issue(path: Path, index_entry: tuple) -> str | None:
+    """Diagnose an old failed run from its indexed input without rewriting stored evidence."""
+    try:
+        key, _, size, digest = index_entry
+        if (key != f"{path.parent.name}/{path.name}" or path.is_symlink() or not path.is_file()
+                or size > 2_000_000 or path.stat().st_size != size):
+            return None
+        data = path.read_bytes()
+        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+            return None
+        issue = kv_admission_issue(json.loads(data))
+        return str(issue) if issue else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        return None
 
 
 def materialize_inputs(run_dir: Path, scenario: dict, overrides: dict) -> dict:
@@ -449,10 +475,13 @@ def execute_run(
     stderr = ""
     temporary = None
     workload = scenario.get("workload")
+    workload_error = "Workload input preparation failed."
+    workload_fields = {}
     try:
         if workload is not None:
             temporary = tempfile.TemporaryDirectory(prefix="tilesim-intake-")
             command = workloads.prepare(Path(temporary.name), run_id, tilesim_root, tilesim_cli, workload)
+            workload_error = "Workload execution failed."
         # The server wrapper intentionally passes the module-level runner so
         # production gets a cancellable Popen handle.  Keep the historical
         # injection seam intact: when tests or callers replace subprocess.run
@@ -498,7 +527,9 @@ def execute_run(
         exit_code = completed.returncode
         if workload is not None:
             if exit_code != 0:
-                raise ValueError("Workload execution failed.")
+                workload_error, workload_fields = workload_failure(Path(temporary.name), completed.stderr)
+                raise ValueError(workload_error)
+            workload_error = "Workload evidence validation failed."
             primary = workloads.publish(Path(temporary.name), run_id, run_dir, tilesim_cli, workload, report_paths)
             completed = subprocess.CompletedProcess(command, 0, primary, b"")
         if completed.stderr is not None:
@@ -621,13 +652,17 @@ def execute_run(
             run["finished_at"] = now()
             run["exit_code"] = exit_code
             run["stderr_summary"] = stderr[-4000:]
-            run["error"] = ("Workload execution or evidence validation failed." if workload is not None
-                            else str(error) or type(error).__name__)
+            if isinstance(error, subprocess.TimeoutExpired):
+                run["error"] = f"Simulation timed out after {error.timeout} seconds."
+            elif workload is not None:
+                run.update(workload_fields)
+                run["error"] = str(error) if isinstance(error, workloads.EvidenceMismatch) else workload_error
+            else:
+                run["error"] = str(error) or type(error).__name__
             run["failure_code"] = (
+                "cli_timeout" if isinstance(error, subprocess.TimeoutExpired) else
                 "workload_intake_failed" if workload is not None else
-                "cli_timeout"
-                if isinstance(error, subprocess.TimeoutExpired)
-                else "cli_output_decode_error"
+                "cli_output_decode_error"
                 if isinstance(error, UnicodeDecodeError)
                 else "cli_output_unavailable"
                 if isinstance(error, ValueError) and "unavailable" in str(error)

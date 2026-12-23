@@ -58,8 +58,10 @@ def archive(bridge, store, identity, result, command=None):
                     schema_set_revision=bridge.SCHEMA_SET_REVISION)
     if not imported:
         metadata.update(backend_identity=bridge.harness_backend_identity(), overrides=command.overrides)
-        if "failure_code" in run:
-            metadata["failure_code"] = run["failure_code"]
+        if run["status"] == "failed":
+            for key in ("failure_code", *direct_simulation.SKILL_FAILURE_FIELDS):
+                if key in run:
+                    metadata[key] = run[key]
     target = bridge.RUNS_ROOT / run_id
     with tempfile.TemporaryDirectory(dir=bridge.RUNS_ROOT) as temp:
         directory = Path(temp)

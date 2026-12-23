@@ -18,6 +18,10 @@ PREVIEWS = {}
 LOCK = threading.Lock()
 
 
+class EvidenceMismatch(ValueError):
+    """Only fixed, public receipt checks may be shown to the run owner."""
+
+
 class StalePreview(ValueError):
     pass
 
@@ -129,7 +133,7 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
     def read(name):
         path = output / name
         if path.is_symlink() or path.stat().st_size > 64 * 1024 * 1024:
-            raise ValueError("Invalid workload artifact.")
+            raise EvidenceMismatch("Invalid workload artifact.")
         return path.read_bytes()
 
     report = json.loads(read("intake_report.json"))
@@ -154,22 +158,22 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
             or report["request_count"] != item["request_count"]
             or len(trace["requests"]) != item["request_count"]
             or any(row["model_id"] != item["model_id"] for row in trace["requests"])):
-        raise ValueError("Workload receipt does not match the submitted inputs.")
+        raise EvidenceMismatch("Workload receipt does not match the submitted inputs.")
     if kind == "canonical":
         for name, raw in inputs.items():
             if name == "profile.json":
                 if read("package/bridge_profile.json") != encode(json.loads(raw)):
-                    raise ValueError("Mismatched Canonical profile.")
+                    raise EvidenceMismatch("Mismatched Canonical profile.")
             elif read("package/source/" + name.removeprefix("canonical/")) != raw:
-                raise ValueError("Mismatched Canonical source.")
+                raise EvidenceMismatch("Mismatched Canonical source.")
     elif kind == "package":
         if any(read("package/" + name) != raw for name, raw in inputs.items()):
-            raise ValueError("Mismatched sealed package.")
+            raise EvidenceMismatch("Mismatched sealed package.")
     elif read("source_workload.json") != inputs["workload.json"] or read("entry_trace.json") != entry:
-        raise ValueError("Mismatched workload source.")
+        raise EvidenceMismatch("Mismatched workload source.")
     roles = {key: ledger["roles"][key]["actual_hits"] for key in ROLES}
     if not roles["request"] or not all(type(n) is int and n >= 0 for n in roles.values()):
-        raise ValueError("Missing required workload evidence.")
+        raise EvidenceMismatch("Missing required workload evidence.")
     execution = report["execution"]
     evidence = dict(schema_version="tilesim.bridge.workload_evidence.v1", run_id=run_id,
                     resource=snapshot["item"], input_sha256=snapshot["input_sha256"],
@@ -190,21 +194,21 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
                 or sampling["seed"] != doc["seed"] or sampling["scenario"] != item["scenario"]
                 or sampling["eligible_records"] != item["eligible_records"]
                 or sampling["generated_requests"] != item["request_count"]):
-            raise ValueError("Mismatched empirical sampling receipt.")
+            raise EvidenceMismatch("Mismatched empirical sampling receipt.")
         pool = {row["record_id"]: row for row in doc["records"] if row["scenario"] == sampling["scenario"]}
         selected = []
         for request, row in zip(trace["requests"], sampling["selected_records"], strict=True):
             original = pool[row["source_record_id"]]
             if (row["request_id"] != request["request_id"]
                     or any(not (original[key] == row[key] == request[key]) for key in ("prompt_tokens", "decode_tokens"))):
-                raise ValueError("Sampling receipt differs from executed requests.")
+                raise EvidenceMismatch("Sampling receipt differs from executed requests.")
             selected.append({k: row[k] for k in ("request_id", "source_record_id", "prompt_tokens", "decode_tokens")})
         evidence["sampling"] = dict(dataset_id=sampling["dataset"]["id"], records_sha256=sampling["records_sha256"],
                                     selected_records=selected)
     if snapshot.get("recovery"):
         original = json.loads(inputs["workload.json"])
         if any(trace[k] != original[k] for k in ("runtime_config", "dense_execution", "requests", "runtime_interruptions")):
-            raise ValueError("Recovery plan changed before execution.")
+            raise EvidenceMismatch("Recovery plan changed before execution.")
         runtime = read("runtime.json")
         attribution = read("evidence.json")
         evidence["recovery"] = recovery.project(item["recovery_profile"], snapshot["recovery"], trace,
@@ -214,7 +218,7 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
         resolution = json.loads(read("hardware_resolution.json"))
         if (report["hardware_resolution"] != resolution
                 or json.loads((directory / "config.json").read_bytes())["hardware"] != hardware.config(snapshot["hardware"])):
-            raise ValueError("Hardware resolution changed.")
+            raise EvidenceMismatch("Hardware resolution changed.")
         attribution = read("evidence.json")
         evidence["hardware"] = hardware.project(item, snapshot["hardware"], trace, resolution,
             json.loads(attribution)["evidence"]["resource_operations"])
@@ -222,7 +226,7 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
     if snapshot.get("online_policy"):
         original = json.loads(inputs["workload.json"])
         if any(trace[k] != original[k] for k in ("runtime_config", "requests", "engine_semantic_version", "requested_features")):
-            raise ValueError("Online policy changed during execution.")
+            raise EvidenceMismatch("Online policy changed during execution.")
         runtime = read("runtime.json")
         attribution = read("evidence.json")
         evidence["schedule"] = audit_schedule(snapshot["online_policy"], trace, execution,
@@ -232,14 +236,14 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
     if "delivery_profile" in item:
         profile = json.loads(inputs["delivery.json"])
         if json.loads((directory / "config.json").read_bytes())["client_delivery_profile"] != profile:
-            raise ValueError("Client delivery profile changed.")
+            raise EvidenceMismatch("Client delivery profile changed.")
         delivery = project_delivery(run_id, trace["requests"], profile, execution["client_delivery"], read)
         evidence["client_delivery_sha256"] = sha(delivery)
     elif "client_delivery" in execution:
-        raise ValueError("Unrequested client projection.")
+        raise EvidenceMismatch("Unrequested client projection.")
     primary = read("run.stdout")
     if json.loads(primary)["summary"]["run_id"] != run_id:
-        raise ValueError("Wrong primary run identity.")
+        raise EvidenceMismatch("Wrong primary run identity.")
     files = {"metrics": "metrics.json", "validation": "validation.json", "runtime_events": "runtime.json",
              "execution_replay": "execution-replay.json",
              "runtime_summary": "runtime-summary.json", "runtime_requests": "runtime-requests.json",
@@ -247,15 +251,15 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
              "execution_envelope": "execution-envelope.json"}
     if "dense_execution" in trace:
         if report["resource_evidence"] != "evidence.json":
-            raise ValueError("Missing Dense resource evidence.")
+            raise EvidenceMismatch("Missing Dense resource evidence.")
         files["request_attribution"] = "evidence.json"
     elif report["resource_evidence"] != "not_available_for_legacy_aggregate_or_phase_replay":
-        raise ValueError("Unexpected attribution receipt.")
+        raise EvidenceMismatch("Unexpected attribution receipt.")
     (run_dir / "input-runtime-trace.json").write_bytes(entry)
     for kind, name in files.items():
         data = read(name)
         if json.loads(data).get("run_id") != run_id:
-            raise ValueError("Wrong workload artifact identity.")
+            raise EvidenceMismatch("Wrong workload artifact identity.")
         paths[kind].write_bytes(data)
     if delivery is not None:
         (run_dir / "client-delivery.json").write_bytes(delivery)

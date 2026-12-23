@@ -84,6 +84,32 @@ describe("history workflow", () => {
     expect(wrapper.findAll(".run-actions .button")[0].attributes("aria-pressed")).toBe("false");
   });
 
+  it("opens failed Skill records without fetching reports and never invents a missing cause", async () => {
+    state.history.runs = [
+      { ...sampleRun, status: "failed", input_mode: "skill", failure_code: "cli_nonzero_exit" },
+      {
+        ...sampleRun,
+        run_id: "run-new",
+        status: "failed",
+        cli_cause: "S1 runtime lowering produced no execution nodes",
+        cli_error_code: "range_execution_failed",
+        cli_field_path: "/requests",
+        cli_next_action: "Inspect inputs.",
+      },
+    ];
+    const wrapper = mount(HistoryView);
+    await wrapper.get(".failure-link").trigger("click");
+    const dialog = () => document.querySelector('[role="dialog"]');
+    expect(dialog().textContent).toContain("这条记录未保存具体原因");
+    await wrapper.getComponent({ name: "ModalDialog" }).vm.$emit("close");
+    await flushPromises();
+    await wrapper.findAll(".run-main")[1].trigger("click");
+    expect(dialog().textContent).toContain("S1 调度阶段没有生成可执行节点");
+    expect(dialog().textContent).toContain("/requests");
+    expect(dialog().textContent).toContain("Inspect inputs.");
+    expect(wrapper.findAll(".run-actions .button")[1].attributes("disabled")).toBeDefined();
+  });
+
   it("forces a fresh request on refresh and retains records after failure until a successful retry", async () => {
     const listRuns = vi.spyOn(bridgeApi, "listRuns").mockResolvedValue({ runs: [sampleRun] });
     await dashboard.loadHistory();
