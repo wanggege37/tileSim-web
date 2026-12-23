@@ -612,6 +612,32 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 process.terminate()
             process.wait(timeout=10)
 
+    @unittest.skipUnless(os.getenv("TILESIM_TEST_CLI") and os.getenv("TILESIM_DEPLOYMENT_MANIFEST"), "Requires a verified native CLI")
+    def test_process_direct_history_survives_restart_and_copies(self):
+        (self.static / "index.html").write_text('<meta name="tilesim-entry" content="personal">', encoding="utf8")
+        self.process_env["TILESIM_DIRECT_SIMULATION"] = "1"
+        url = "/api/public/simulate"
+        keys = []
+        with self.running_bridge():
+            _, token = self.register("observer")
+            for scene in ("s1_des_example", "pd_disaggregation_example"):
+                status, payload, _ = self.request(url, method="POST", body={"scenario_id": scene})
+                self.assertEqual(status, 200, payload.get("error"))
+                self.assertEqual(payload["run"]["status"], "completed")
+                keys.append(payload["run"]["run_id"])
+        with self.running_bridge():
+            for key in keys:
+                path = "/api/history/runs/" + key + "/config"
+                status, request, _ = self.request(path, token=token)
+                self.assertEqual(status, 200, request)
+                self.assertNotIn("run_id", json.dumps(request))
+                status, result, _ = self.request(url, method="POST", body=request)
+                self.assertEqual(status, 200, result.get("error"))
+                self.assertEqual(result["run"]["status"], "completed")
+                self.assertNotEqual(result["run"]["run_id"], key)
+            self.assertEqual(self.request("/api/history/runs?source=direct", token=token)[1]["total"], 4)
+            self.assertEqual(self.request("/api/runs", token=token)[1]["runs"], [])
+
     def test_process_restart_recovers_only_its_own_database(self):
         (self.static / "index.html").write_text('<meta name="tilesim-entry" content="personal">', encoding="utf8")
         with self.running_bridge():
@@ -788,6 +814,13 @@ class PersonalAccountHttpTest(unittest.TestCase):
         self.assertNotIn("private exception", json.dumps(output))
         self.assertFalse(folders[0].exists())
         self.assertNotIn(output["run"]["run_id"], server.runs)
+        _, token = self.register("observer")
+        data = self.request("/api/history/runs?source=direct&status=failed", token=token)[1]
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["runs"][0]["run_id"], output["run"]["run_id"])
+        self.assertFalse(data["runs"][0]["member"])
+        self.assertNotIn("private", json.dumps(data))
+        self.assertEqual(self.request("/api/runs", token=token)[1]["runs"], [])
         self.assertEqual(self.request("/api/runs")[0], 401)
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM tilesim_runs").fetchone(), (0,))
@@ -852,12 +885,17 @@ class PersonalAccountHttpTest(unittest.TestCase):
             kwargs["runs"][run_id].update(status="failed", error="private exception", stderr_summary="private stderr",
                                           **diagnostics)
 
+        server.materialize_inputs.side_effect = server.execution.materialize_inputs
         with mock.patch.object(direct_simulation.execution, "execute_run", side_effect=fail) as simulate:
             status, result, _ = submit(signature)
             self.assertEqual(status, 200)
             self.assertEqual(submit(signature)[0], 401)
             saved = self.request("/api/runs", token=owner)[1]["runs"][0]
             self.assertEqual(saved["run_id"], result["run"]["run_id"])
+            self.assertNotIn("_failed_inputs", result)
+            status, config, _ = self.request("/api/history/runs/" + saved["run_id"] + "/config", token=other)
+            self.assertEqual(status, 200, config)
+            self.assertNotIn("cli_cause", json.dumps(config))
             for record in (saved, result["run"]):
                 self.assertEqual({k: record[k] for k in diagnostics}, diagnostics)
                 self.assertNotIn("private", json.dumps(record))
@@ -995,6 +1033,61 @@ class PersonalAccountHttpTest(unittest.TestCase):
             server.update_run_metadata(self.root / "runs" / run_id, status="failed")
             self.assertNotIn(b"id: 2", response.read())
 
+    def test_all_history_separate_from_personal_runs(self):
+        owner, token = self.register("owner")
+        _, other = self.register("other")
+        url = "/api/history/runs"
+        self.assertEqual(self.request(url)[0], 401)
+        for number in range(26):
+            self.reserve_sample(owner, number)
+        self.assertEqual(self.request(url + "?page=0", token=other)[0], 400)
+        data = self.request(url, token=other)[1]
+        self.assertIn("total", data)
+        self.assertEqual((data["total"], len(data["runs"])), (26, 25))
+        self.assertFalse(data["runs"][0]["mine"])
+        for text in ("private", "owner", "principal", "workspace_id", owner["user_id"], "stderr"):
+            self.assertNotIn(text, json.dumps(data))
+        self.assertEqual(len(self.request(url + "?page=2", token=other)[1]["runs"]), 1)
+        self.assertEqual(self.request(url + "?source=skill", token=other)[1]["total"], 0)
+        self.assertTrue(self.request(url + "?q=sample-25", token=token)[1]["runs"][0]["mine"])
+        self.assertEqual(self.request(url + "/run-sample-25/config", token=other)[0], 409)
+        self.store.delete(owner, "run-sample-25")
+        self.assertEqual(self.request(url + "?q=sample-25", token=other)[1]["total"], 0)
+        self.assertEqual(self.request(url + "/run-sample-25/config", token=other)[0], 404)
+
+    def test_all_history_reuses_only_verified_synthetic_inputs(self):
+        _, token = self.register("owner")
+        _, other = self.register("other")
+        key = self.new_run(token)
+        folder = self.root / "runs" / key
+        scenario = server.SCENARIOS["pd_disaggregation_example"]
+        server.execution.materialize_inputs(folder, scenario, {})
+        trace = folder / "input-runtime-trace.json"
+        doc = json.loads(trace.read_bytes())
+        doc.setdefault("trace_provenance", dict(source_mode="synthetic_trace", calibration_level="uncalibrated",
+                        allowed_claim_scope="exploratory"))["notes"] = "sensitive-notes"
+        trace.write_text(json.dumps(doc))
+        server.update_run_metadata(folder, status="completed", input_mode="json", stderr_summary="sensitive-output")
+        url = "/api/history/runs/" + key + "/config"
+        self.assertEqual(self.request(url)[0], 401)
+        status, config, _ = self.request(url, token=other)
+        self.assertEqual(status, 200, config)
+        self.assertNotIn("sensitive", json.dumps(config))
+        self.assertNotIn(key, json.dumps(config))
+        self.assertIn("requests", config["custom_inputs"]["runtime_trace"])
+        self.assertEqual(self.request("/api/runs/" + key + "/reports", token=other)[0], 404)
+        trace.write_bytes(trace.read_bytes() + b" ")
+        self.assertEqual(self.request(url, token=other)[0], 409)
+
+    def test_upgrade_direct_history(self):
+        account, token = self.register("owner")
+        key = self.reserve_sample(account, 1)
+        with self.store.connect() as db:
+            db.execute("DROP TABLE tilesim_direct_history")
+            db.execute("UPDATE tilesim_installation SET revision=7")
+        self.assertTrue(self.store.upgrade_sessions(self.root, self.static))
+        self.assertEqual(self.request("/api/history/runs", token=token)[1]["runs"][0]["run_id"], key)
+
     def test_historical_failure_diagnosis_requires_an_intact_owned_trace(self):
         _, token = self.register("owner")
         _, other = self.register("other")
@@ -1058,6 +1151,10 @@ class PersonalAccountHttpTest(unittest.TestCase):
         self.store.approve_password_reset(pending["user_id"], request)
         disabled, _ = self.register("disabled")
         self.store.set_enabled(disabled["user_id"], False)
+        from repositories import shared_history
+        direct = dict(run_id="run-direct-" + "a"*32, scenario_id="s1_des_example", fidelity_policy="des", status="completed")
+        shared_history.start(self.store, direct, None)
+        shared_history.finish(self.store, direct)
         digest = offline_backup(*backup)
         other_schema = "tilesim_test_" + uuid.uuid4().hex
         with psycopg.connect(self.admin_dsn, autocommit=True) as db:
@@ -1074,6 +1171,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 obj.write_bytes(body)
                 restore_rehearsal(restored, root, *args)
                 self.assertIsNone(restored.session(token))
+                self.assertEqual(shared_history.page(restored, account["user_id"], "", "direct", "", 1)["total"], 1)
                 self.assertTrue(restored.account_audit(pending["user_id"])["requires_reset"])
                 self.assertFalse(restored.account_audit(disabled["user_id"])["enabled"])
                 self.assertIsNone(restored.credentials("pending"))

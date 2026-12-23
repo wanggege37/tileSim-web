@@ -39,7 +39,7 @@ def main():
         return
     if sys.argv[1:] == ["upgrade-sessions"]:
         changed = store.upgrade_sessions(root, static)
-        print("Updated personal schema to revision 7." if changed else "Personal sessions already current.")
+        print("Updated personal schema to revision 8." if changed else "Personal sessions already current.")
         return
     if len(sys.argv) == 3 and sys.argv[1] == "lookup-account":
         store.verify(root, static)

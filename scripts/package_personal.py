@@ -75,7 +75,7 @@ def package(dist, output, backend_revision, coverage=None):
         for name in ["bridge.env.example", "tilesim-personal.service", "nginx.conf.in", "check_release.py", "build_backend.py", "ctest-baseline.json"]:
             add(ROOT / "deploy/personal" / name, "ops/" + name)
         info = {
-            "kind": "tilesim.personal.candidate.v1", "db_revision": 7,
+            "kind": "tilesim.personal.candidate.v1", "db_revision": 8,
             "web_base_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
             "web_source": "working_tree", "backend_revision": backend_revision, "schema_set_revision": revision,
         }

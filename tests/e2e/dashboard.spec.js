@@ -639,6 +639,67 @@ test("workflow review captures history and trace evidence at desktop widths", as
 });
 const tracePackageManifestSha256 = `sha256:${"a".repeat(64)}`;
 
+test("all history filters member and anonymous runs and copies a draft without submission", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.tilesimAccount = { user_id: "viewer" };
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+    document.execCommand = (command) => {
+      if (command !== "copy") return false;
+      window.copiedConfig = document.activeElement.value;
+      return true;
+    };
+  });
+  const failures = await openFixture(page, fixtureCase("synthetic-s1-s6-complete"), "history");
+  const direct = {
+    run_id: "run-direct-sample",
+    scenario_id: "s1_des_example",
+    run_name: "Direct trial",
+    source: "direct",
+    status: "completed",
+    fidelity_policy: "des",
+    created_at: new Date().toISOString(),
+    can_copy: true,
+  };
+  const config = {
+    scenario_id: direct.scenario_id,
+    fidelity_policy: "des",
+    gpu_participation_mode: "gpu_free",
+    custom_inputs: structuredClone(fixtureTemplate),
+  };
+  config.custom_inputs.runtime_trace.policy.max_batch_size = 7;
+  let submissions = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/api/runs")) submissions++;
+  });
+  await page.route("**/api/history/runs?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const runs = [
+      direct,
+      { ...direct, run_id: "run-member", run_name: "Member trial", source: "web", member: "a45d", can_copy: false },
+    ].filter((item) => !params.get("source") || item.source === params.get("source"));
+    return route.fulfill({ json: { page: 1, page_size: 25, total: runs.length, runs } });
+  });
+  await page.route("**/api/history/runs/run-direct-sample/config", (route) => route.fulfill({ json: config }));
+  await page.getByRole("link", { name: "全部记录" }).click();
+  await expect(page.getByText("成员 a45d")).toBeVisible();
+  await expect(page.getByText("缺少可共享的完整配置")).toBeVisible();
+  await page.getByLabel("运行来源").selectOption("direct");
+  await expect(page.locator(".shared-history .run-row")).toHaveCount(1);
+  await page.getByRole("button", { name: "复制配置" }).click();
+  await expect.poll(() => page.evaluate(() => window.copiedConfig)).toBe(JSON.stringify(config, null, 2));
+  const link = page.getByRole("link", { name: "新建副本" });
+  await expect(link).toHaveAttribute("target", "_blank");
+  const target = await link.getAttribute("href");
+  await page.goto(target, { waitUntil: "commit" });
+  await expect(page.locator(".copy-source")).toContainText("run-direct-sample");
+  await page.locator(".experiment-request-preview summary").click();
+  const preview = page.locator(".experiment-request-preview pre");
+  await expect(preview).toContainText('"max_batch_size": 7');
+  expect(JSON.parse(await preview.textContent()).custom_inputs).toEqual(config.custom_inputs);
+  expect(submissions).toBe(0);
+  expect(failures).toEqual([]);
+});
+
 test("history refresh exposes pending and retryable error states without hiding previous records", async ({ page }) => {
   const failures = await openFixture(page, fixtureCase("synthetic-s1-s6-complete"), "history", {
     expectedHttpStatuses: [503],

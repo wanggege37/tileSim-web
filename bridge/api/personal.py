@@ -17,7 +17,8 @@ from psycopg.errors import UniqueViolation
 from repositories.personal import audit_request
 from services.accounts import AccountError, authenticate
 from services import assistant_settings, direct_simulation, skill_sync
-from repositories import skill_devices
+from repositories import skill_devices, shared_history
+from services import shared_history as shared_config
 
 COOKIE = "__Host-tilesim"
 GLOBAL_GET = {
@@ -224,7 +225,7 @@ def handler_for(bridge, store, origin):
                     return self.deny(503, "backend_unavailable", "仿真引擎未就绪。")
                 try:
                     response = (direct_simulation.simulate(bridge, command, True, include_inputs=True) if identity
-                                else direct_simulation.simulate(bridge, command, mode == "replay"))
+                                else direct_simulation.simulate(bridge, command, mode == "replay", history_store=store))
                     if identity:
                         skill_sync.archive(bridge, store, identity, response, command)
                         response["ephemeral"] = False
@@ -323,6 +324,32 @@ def handler_for(bridge, store, origin):
                 if not skill_devices.revoke(store, self.account["user_id"], route.split("/")[-1]):
                     return self.deny(404, "device_unknown", "设备不存在。")
                 return bridge.write_json(self, 200, {"revoked": True})
+            if self.command == "GET" and route == "history/runs":
+                try:
+                    raw_query = urlsplit(self.path).query
+                    params = parse_qs(raw_query, max_num_fields=4, strict_parsing=True) if raw_query else {}
+                    if set(params) - {"q", "source", "status", "page"} or any(len(v) != 1 for v in params.values()):
+                        raise ValueError()
+                    q = params.get("q", [""])[0].strip()
+                    source = params.get("source", [""])[0]
+                    status = params.get("status", [""])[0]
+                    page = int(params.get("page", ["1"])[0])
+                    if (len(q) > 128 or "\x00" in q or not 1 <= page <= 1000000
+                            or source not in ("", "web", "direct", "skill", "import")
+                            or status not in ("", "preparing", "running", "completed", "failed", "incomplete", "cancelled")):
+                        raise ValueError()
+                except ValueError:
+                    return self.deny(400, "invalid_history_filter", "请检查筛选条件。")
+                data = shared_history.page(store, self.account["user_id"], q, source, status, page)
+                return bridge.write_json(self, 200, data)
+            if self.command == "GET" and re.fullmatch(r"history/runs/run-[a-zA-Z0-9_-]{1,128}/config", route):
+                try:
+                    config = shared_config.config(bridge, store, route.split("/")[2], self.account["user_id"])
+                except LookupError:
+                    return self.deny(404, "run_not_found", "找不到该运行记录。")
+                if not config:
+                    return self.deny(409, "config_unavailable", "原始配置缺失、校验未通过或含不可共享的输入。")
+                return bridge.write_json(self, 200, config)
             if self.command == "GET" and route == "admin/runs":
                 return self.admin_runs()
             return self.business_api(route)

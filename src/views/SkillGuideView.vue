@@ -396,6 +396,7 @@ async function copyGeneratedPrompt() {
                 })
               : t("在运行 TileSim 的电脑上安装，Agent 通过 CLI 直接访问本机工作区。")
           }}
+          <span v-if="personalMode">{{ t("本站成员可查看实验名称并复制合成参数，请勿填写敏感信息。") }}</span>
           <span v-if="personalMode && httpTrial">{{ t("内网 HTTP 未加密，请勿提交敏感数据。") }}</span>
         </p>
       </div>

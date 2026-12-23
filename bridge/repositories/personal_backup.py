@@ -9,9 +9,10 @@ from pathlib import Path
 from repositories.personal import MARKER
 
 # Fixed order follows FK dependencies. Sessions, password reset approvals, CLI grants and administrative grants are never exported.
-TABLES = ("tilesim_users", "tilesim_workspaces", "tilesim_runs", "tilesim_artifacts", "tilesim_audit")
+LEGACY_TABLES = ("tilesim_users", "tilesim_workspaces", "tilesim_runs", "tilesim_artifacts", "tilesim_audit")
 # The v6 change affects only ephemeral sessions. Existing v5 backups have the same table layout.
-FORMAT = "tilesim.personal.offline.v5"
+TABLES = LEGACY_TABLES + ("tilesim_direct_history",)
+FORMAT = "tilesim.personal.offline.v8"
 
 
 def separate_paths(*paths):
@@ -58,7 +59,7 @@ def offline_backup(store, root, static, archive, objects):
     with store.exclusive_instance(), store.connect() as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         if db.execute("""SELECT 1 FROM tilesim_runs
-            WHERE metadata->>'status' IN ('preparing','running') LIMIT 1""").fetchone():
+            WHERE metadata->>'status' IN ('preparing','running') UNION ALL SELECT 1 FROM tilesim_direct_history WHERE status='running' LIMIT 1""").fetchone():
             raise ValueError("Drain running work before an offline rehearsal")
         archive.mkdir(mode=0o700)
         objects.mkdir(mode=0o700)
@@ -92,11 +93,12 @@ def restore_rehearsal(store, root, static, archive, objects, expected_digest):
     if hashlib.sha256(manifest).hexdigest() != expected_digest:
         raise ValueError("Backup manifest fingerprint mismatch")
     info = json.loads(manifest)
-    if info["format"] != FORMAT or set(info["tables"]) != set(TABLES) or not objects.is_dir():
+    tables = {FORMAT: TABLES, "tilesim.personal.offline.v5": LEGACY_TABLES}.get(info["format"])
+    if not tables or set(info["tables"]) != set(tables) or not objects.is_dir():
         raise ValueError("Incomplete or incompatible personal backup")
 
     def restore(db):
-        for table in TABLES:
+        for table in tables:
             sha = hashlib.sha256()
             with (archive / (table + ".copy")).open("rb") as src, db.cursor() as cursor:
                 with cursor.copy(f"COPY {table} FROM STDIN WITH (ENCODING 'UTF8')") as stream:
