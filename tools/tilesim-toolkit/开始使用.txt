@@ -1,26 +1,24 @@
 TileSim 工具包 · CLI + Skill
 
-1. 完整解压 ZIP。电脑上需要 Node.js 20.3 或更新版本，可用 node --version 查看。
-2. 在解压目录运行 node install.mjs，Windows 可双击 install.cmd。默认安装或更新 Codex 和 Claude 的同名 Skill。
-   只装一个时加 --agent codex 或 --agent claude。其他 Agent 可使用 node install.mjs --skills-dir "<Skill 目录>"。
-3. 新开对话，在本站 /skill 页面打开“先看看连不连得上”，将带有本站地址的示例复制给 Agent。
+1. 把下载的 tilesim-skill.zip 发给常用的 Agent，说「帮我安装或更新 TileSim Skill」。
+2. 由接收文件的 Agent 阅读 README.md 并按自己的客户端名称选择安装位置。安装器会保留备份并自动移走旧版。
+   如果无法发送 ZIP，完整解压后将文件夹路径发给 Agent。只使用可信来源的包。
+3. 新建对话，发送「用 TileSim 跑一次 DES 仿真」。再问「我最近一次仿真的结果如何？」。
+   本站结果与回放保存在当前用户的 ~/.tilesim/history 下，按站点隔离，可跨对话和客户端查看。
+   升级与卸载保留本机历史。从网页登录下载的安装包限 30 分钟内使用一次，绑定后的新仿真自动写入该账号。内网 HTTP 仅用于非敏感数据。
 
-本机版 · 让同一台电脑上的 Agent 直接访问工作区。
-   手动使用时，在解压目录执行下列命令。把 <本站地址> 替换为浏览器中的协议、主机和端口。
-   node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url <本站地址> site doctor
-   查询其他内容时，将末尾的 site doctor 替换为下方的常用命令。
+只卸载
+   告诉 Agent「卸载当前工具里的 TileSim Skill，保留备份」。新版安装后即使删除原 ZIP 也可卸载。
+   卸载更早的版本时，在新包解压目录运行 node install.mjs --uninstall，Windows 自带版可运行 install.cmd --uninstall。
+   仅处理所选目录，保留目录外的备份和站点上的实验。共用同一目录的 Agent 将一起生效。完成后新建对话或刷新 Skill 列表。
 
-个人版 · 登录后打开本次任务的配对链接，在 2 分钟内核对账号并授权。默认只读，提交实验需勾选管理本人运行。
-   授权最长 10 分钟。执行 exit、在网页撤销授权或退出登录可结束访问。不要向 Agent 提供密码、Cookie 或令牌。
-   内网 HTTP 试用的工具包、授权信息和结果可能被截取或篡改，请勿处理敏感数据。
-   手动使用时，在解压目录执行 /skill 页的本站配对命令。
-   内网试用  node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url http://<内网 IPv4>:<端口> --http-trial auth login
-   本机个人版  node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url http://127.0.0.1:<端口> --local-personal auth login
-   HTTPS    node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url https://<approved-host> auth login
-   将本人终端的配对码填入网页并授权，回到终端核对账号和权限，输入 confirm，再逐行执行所需命令。完成后输入 exit。
-
+高级选项
+   node install.mjs --list 查看可选目标，--agent 指定工具，--skills-dir "<Skill 目录>" 指定自定义位置。
+   非交互运行时，Agent 根据 agents.json 指定自己的 --agent。手动安装可运行 install.cmd 或 node install.mjs。
+   已配置过其他站点时，请确认地址与版本后用 --change-site 切换。同版无需重装，更新时会打印旧版备份路径。
 常用命令
-   工作区检查  site doctor
+   连接检查    site check
+   直接仿真    run simulate
    最近运行    run list --status completed --limit 5
    运行摘要    run summary --run-id <运行 ID>
    对比运行    run compare --run-id <运行 ID A> --against <运行 ID B>

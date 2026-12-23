@@ -40,6 +40,7 @@ export default defineConfig({
       "tools/tilesim-cli/*.test.mjs", // These suites use node:test, not Vitest.
       "**/node_modules/**",
       "dist/**",
+      "runtime/**", // Local backend archives have separate node:test suites.
       "output/**",
       "**/.build/**",
     ],

@@ -9,6 +9,13 @@ async function start() {
       createApp(AccountGate, { onAuthenticated: accountChanged }).mount("#app");
       return;
     }
+    if (location.pathname === "/skill" || location.pathname === "/skill/") {
+      const { createApp } = await import("vue");
+      const { default: SkillGuide } = await import("./views/SkillGuideView.vue");
+      document.querySelector("#app").classList.add("skill-download", "app-shell");
+      createApp(SkillGuide).mount("#app");
+      return;
+    }
   }
   await import("./workbench");
 }

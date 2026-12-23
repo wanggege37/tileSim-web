@@ -4,10 +4,9 @@ import hashlib
 import json
 import os
 import subprocess
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from check_release import check_files, require
+from check_release import check_files, require, verified_count
 
 
 def verify_source(source, expected):
@@ -33,10 +32,7 @@ def build(source, output, jobs):
     report = output / "ctest.xml"
     subprocess.run(["ctest", "--test-dir", output, "--output-on-failure", "--no-tests=error",
                     "--output-junit", report, "-j", str(min(jobs, 4))], check=True)
-    tests = ET.parse(report).findall(".//testcase")
-    require(len(tests) == 151 and all(t.get("status") == "run" and not any(
-        t.find(kind) is not None for kind in ("failure", "error", "skipped")) for t in tests),
-        "Expected all 151 tests for the pinned backend")
+    count = verified_count(report)
     verify_source(source, revision)
     require(hashlib.sha256(executable.read_bytes()).hexdigest() == digest, "Executable changed during verification")
     manifest = {
@@ -46,7 +42,7 @@ def build(source, output, jobs):
         "build_revision": revision,
         "tilesim_cli_digest": digest,
         "schema_set_revision": candidate["schema_set_revision"],
-        "ctest_passed": len(tests),
+        "ctest_passed": count,
         "ctest_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
     }
     with (output / "verified-backend.json").open("x", encoding="utf8") as handle:

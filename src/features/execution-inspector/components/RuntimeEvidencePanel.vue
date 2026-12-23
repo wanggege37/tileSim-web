@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { engineTimeline, deliveryIndex } from "../model/request-timeline";
 import { reportLabel } from "../../../lib/subsystem-labels";
 import { computed, ref, watch } from "vue";
 import ArtifactEvidenceLink from "../../../components/ArtifactEvidenceLink.vue";
@@ -39,6 +40,23 @@ const props = defineProps<{
 const { t } = useI18n();
 const selected = ref<EvidenceId>("runtime-events");
 const payload = ref<unknown>(null);
+const clientEntry = computed(() =>
+  props.artifactManifest?.run_id === props.runId
+    ? props.artifactManifest?.artifacts.find((item) => item.artifact_id === "client-delivery")
+    : undefined,
+);
+const clientRejected = computed(() =>
+  props.artifactManifest?.rejected_artifacts.some((item) => item.artifact_id === "client-delivery"),
+);
+const delivery = ref<ReturnType<typeof deliveryIndex>>();
+const deliveryFailed = ref(false);
+watch(
+  [() => props.runId, () => Boolean(clientEntry.value)],
+  () => {
+    selected.value = clientEntry.value ? "runtime-requests" : "runtime-events";
+  },
+  { immediate: true },
+);
 const loading = ref(false);
 const error = ref("");
 const entry = computed(() => props.artifactManifest?.artifacts.find((item) => item.artifact_id === selected.value));
@@ -55,6 +73,17 @@ const events = computed(() => (Array.isArray(record.value?.events) ? record.valu
 const requests = computed(() => (Array.isArray(record.value?.requests) ? record.value.requests : []));
 const { page: eventPage, pages: eventPages, visibleRecords: visibleEvents } = useRecordPage(events);
 const { page: requestPage, pages: requestPages, visibleRecords: visibleRequests } = useRecordPage(requests);
+const expanded = ref<number | null>(null);
+const rows = computed(() =>
+  visibleRequests.value.map((item, index) => ({
+    item: object(item),
+    index: (requestPage.value - 1) * 25 + index,
+    timeline: engineTimeline(object(item), delivery.value?.get(String(object(item).request_id))),
+  })),
+);
+watch(requestPage, () => {
+  expanded.value = null;
+});
 const activeDefinition = computed(() => definitions.find((item) => item.id === selected.value)!);
 
 function object(value: unknown): Record<string, unknown> {
@@ -67,19 +96,34 @@ function value(value: unknown): string {
   return String(value);
 }
 
+let generation = 0;
 function reset() {
+  generation++;
+  expanded.value = null;
   payload.value = null;
+  delivery.value = undefined;
+  deliveryFailed.value = false;
   error.value = "";
   loading.value = false;
 }
 
-watch([selected, () => props.runId, () => entry.value?.sha256], reset);
+watch(
+  [
+    selected,
+    () => props.runId,
+    () => props.backendRevision,
+    () => entry.value?.sha256,
+    () => clientEntry.value?.sha256,
+  ],
+  reset,
+  { flush: "sync" },
+);
 
 async function load() {
   const runId = props.runId;
   const selectedEntry = entry.value;
   if (!runId || !selectedEntry || loading.value || tooLarge.value) return;
-  const selectedHash = selectedEntry.sha256;
+  const current = ++generation;
   loading.value = true;
   error.value = "";
   try {
@@ -87,12 +131,36 @@ async function load() {
       backendRevision: props.backendRevision,
       manifest: props.bridgeManifest,
     });
-    if (props.runId === runId && entry.value?.sha256 === selectedHash) payload.value = result;
+    if (current !== generation) return;
+    payload.value = result;
+    const client = clientEntry.value;
+    if (
+      client &&
+      requests.value.length &&
+      (selected.value === "runtime-requests" || selected.value === "runtime-analysis")
+    ) {
+      try {
+        if (losslessIntegerToBigInt(client.bytes) > 8_000_000n) throw new Error("Oversize delivery artifact");
+        const result = await fetchVerifiedArtifact(runId, client, {
+          backendRevision: props.backendRevision,
+          manifest: props.bridgeManifest,
+        });
+        if (current === generation)
+          delivery.value = deliveryIndex(
+            result,
+            runId,
+            selectedEntry.artifact_id,
+            selectedEntry.sha256,
+            requests.value,
+          );
+      } catch {
+        if (current === generation) deliveryFailed.value = true;
+      }
+    }
   } catch (reason) {
-    if (props.runId === runId && entry.value?.sha256 === selectedHash)
-      error.value = reason instanceof Error ? reason.message : String(reason);
+    if (current === generation) error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
-    loading.value = false;
+    if (current === generation) loading.value = false;
   }
 }
 </script>
@@ -120,6 +188,9 @@ async function load() {
         {{ loading ? t("正在校验并读取…") : t("按需读取") }}
       </button>
     </div>
+    <p v-if="clientEntry && selected === 'runtime-requests' && !deliveryFailed" class="runtime-evidence-identity">
+      {{ t("读取后展开请求 ID，可对照引擎与客户端交付预测。") }}
+    </p>
     <p v-if="!artifactManifest" role="status">{{ t("当前运行没有可信工件清单，不能读取运行期证据。") }}</p>
     <p v-else-if="rejected" role="alert">
       {{ t("工件被校验拒绝") }}：{{ rejected.reason }} · {{ rejected.json_pointer }}
@@ -205,19 +276,80 @@ async function load() {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(item, index) in visibleRequests" :key="(requestPage - 1) * 25 + index">
-                <th scope="row">
-                  <code>{{ value(object(item).request_id) }}</code>
-                </th>
-                <td>{{ value(object(item).arrival_time_ps) }} / {{ value(object(item).admit_time_ps) }}</td>
-                <td>
-                  {{ value(object(item).first_batch_issue_time_ps) }} / {{ value(object(item).completion_time_ps) }}
-                </td>
-                <td>{{ value(object(item).final_kv_tokens) }}</td>
-                <td>
-                  <ArtifactEvidenceLink :source-path="`${selected}:/requests/${(requestPage - 1) * 25 + index}`" />
-                </td>
-              </tr>
+              <template v-for="{ item, index, timeline } in rows" :key="index">
+                <tr>
+                  <th scope="row">
+                    <button
+                      type="button"
+                      class="request-toggle"
+                      :aria-expanded="expanded === index"
+                      :aria-label="t('引擎时间线') + ' ' + value(item.request_id)"
+                      @click="expanded = expanded === index ? null : index"
+                    >
+                      <span aria-hidden="true">{{ expanded === index ? "▾" : "▸" }}</span>
+                      <code>{{ value(item.request_id) }}</code>
+                    </button>
+                  </th>
+                  <td>{{ value(timeline.steps[0].at) }} / {{ value(timeline.steps[1].at) }}</td>
+                  <td>{{ value(timeline.steps[2].at) }} / {{ value(timeline.steps[4].at) }}</td>
+                  <td>{{ value(item.final_kv_tokens) }}</td>
+                  <td><ArtifactEvidenceLink :source-path="`${selected}:/requests/${index}`" /></td>
+                </tr>
+                <tr v-if="expanded === index">
+                  <td colspan="5" class="engine-timeline">
+                    <strong>{{ t("引擎时间线") }} · ps</strong>
+                    <span v-if="item.rejected === true"> · {{ t("请求已拒绝") }} {{ item.reject_reason }}</span>
+                    <div v-if="timeline.markers.length" class="engine-rail" aria-hidden="true">
+                      <i
+                        v-for="point in timeline.markers"
+                        :key="point.at"
+                        :style="{ left: point.percent + '%' }"
+                        :title="point.labels.map((label) => t(label)).join(' · ') + ' · ' + point.at + ' ps'"
+                      />
+                    </div>
+                    <dl>
+                      <div v-for="step in timeline.steps" :key="step.label">
+                        <dt>{{ t(step.label) }}</dt>
+                        <dd>{{ value(step.at) }}</dd>
+                      </div>
+                    </dl>
+                    <small v-if="timeline.inconsistent">{{ t("时间顺序不一致，仅展示原值。") }}</small>
+                    <small v-if="timeline.tied">{{ t("同刻事件无法仅凭时间戳确定先后。") }}</small>
+                    <section v-if="timeline.client" class="client-track" :aria-label="t('客户端交付预测')">
+                      <strong>{{ t("客户端交付预测") }} · ps</strong>
+                      <ArtifactEvidenceLink :source-path="`client-delivery:/requests/${timeline.client.index}`" />
+                      <small v-if="!timeline.aligned">{{ t("无法对齐时钟，仅展示各自的原始时间。") }}</small>
+                      <div v-if="timeline.clientMarkers.length" class="engine-rail client-rail" aria-hidden="true">
+                        <i
+                          v-for="point in timeline.clientMarkers"
+                          :key="point.at"
+                          :style="{ left: point.percent + '%' }"
+                          :title="point.labels.map((label) => t(label)).join(' · ') + ' · ' + point.at + ' ps'"
+                        />
+                      </div>
+                      <dl>
+                        <div v-for="step in timeline.client.steps" :key="step.label">
+                          <dt>{{ t(step.label) }}</dt>
+                          <dd>{{ step.at === null ? t("无可见文本") : value(step.at) }}</dd>
+                        </div>
+                      </dl>
+                      <small class="client-metrics">
+                        <span v-if="timeline.client.ttft != null"
+                          >{{ t("首文本延迟") }} {{ timeline.client.ttft }} ps</span
+                        >
+                        <span v-if="timeline.client.tpot != null">TPOT {{ timeline.client.tpot }} ps</span>
+                        <span>{{ t("端到端延迟") }} {{ timeline.client.endToEnd }} ps</span>
+                      </small>
+                      <small>{{ t("按模拟输出流预测，首块可能没有可见文本。") }}</small>
+                    </section>
+                    <small v-else-if="deliveryFailed || clientRejected" role="alert">{{
+                      t("客户端交付证据校验失败，仅显示引擎记录。")
+                    }}</small>
+                    <small v-else-if="loading && clientEntry">{{ t("正在校验并读取…") }}</small>
+                    <small v-else>{{ t("当前仅有引擎记录，无法确定客户端收到首段文本的时间。") }}</small>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -281,5 +413,62 @@ async function load() {
 .runtime-evidence-table small {
   display: block;
   color: var(--muted);
+}
+.request-toggle {
+  padding: 3px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: var(--accent, #2563eb);
+}
+.engine-timeline {
+  white-space: normal;
+  background: #64748b0a;
+}
+.engine-timeline dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.engine-timeline dt {
+  color: var(--muted);
+}
+.engine-timeline dd {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.engine-rail {
+  position: relative;
+  height: 3px;
+  margin: 18px 6px;
+  background: #64748b55;
+}
+.engine-rail i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent, #2563eb);
+}
+.client-track {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid #64748b44;
+}
+.client-track strong {
+  margin-right: 8px;
+}
+.client-rail i {
+  background: #0d9488;
+}
+.client-track .client-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 6px 0;
 }
 </style>

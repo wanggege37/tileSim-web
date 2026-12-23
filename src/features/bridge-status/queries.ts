@@ -1,5 +1,7 @@
 import { queryClient } from "../../lib/query-client";
 import { bridgeApi } from "../../lib/api";
+import { probeBridgeClient } from "../../lib/api/client";
+import { getApiManifest } from "../../lib/api/manifest";
 import { BridgeApiError } from "../../lib/api";
 import { getAgentOrchestrationCapabilitySnapshot } from "../../lib/api/agent-orchestration-capabilities";
 
@@ -123,4 +125,13 @@ export async function fetchBridgeBootstrap({
       };
     },
   });
+}
+
+export async function readBridgeVersion() {
+  const [health, manifest, capabilities] = await Promise.all([
+    probeBridgeClient.health(),
+    getApiManifest(probeBridgeClient),
+    probeBridgeClient.capabilities(),
+  ]);
+  return { health, manifest, capabilities };
 }

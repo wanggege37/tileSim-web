@@ -936,6 +936,35 @@ const RUNTIME_POINTER_PREFIX = "/overrides/runtime/";
 const FABRIC_POINTER_PREFIX = "/overrides/fabric/";
 const WORKLOAD_POINTER_PREFIX = "/overrides/workload/";
 
+// Match the Bridge override path. A bulk fabric edit owns the same field on
+// every model and physical link in the chosen domain type, never the other type.
+function linksForKind(topology: JsonObject, kind: string): JsonObject[] {
+  const ids = new Set(
+    (arrayChild(topology, "domains") || [])
+      .filter(isJsonObject)
+      .filter((domain) => domain.domain_type === kind && typeof domain.domain_id === "string")
+      .map((domain) => domain.domain_id),
+  );
+  return (arrayChild(topology, "links") || []).filter(isJsonObject).filter((link) => ids.has(link.domain_id));
+}
+
+function writeFabricField(topology: JsonObject | null, kind: string, key: string, value: unknown): number {
+  if (!topology) return 0;
+  const bindings = (arrayChild(topology, "module_bindings") || [])
+    .filter(isJsonObject)
+    .filter((binding) => binding.module_kind === kind);
+  if (!bindings.length) return 0;
+  for (const binding of bindings) {
+    const params = isJsonObject(binding.override_params) ? binding.override_params : {};
+    binding.override_params = params;
+    assignEntry(params, key, value);
+  }
+  if (key === "bandwidth_gbps" || key === "latency_us") {
+    for (const link of linksForKind(topology, kind)) assignEntry(link, key, value);
+  }
+  return bindings.length;
+}
+
 /** Builds the transferable entries from the descriptor-backed control surface. */
 export function seedEntriesFromControls(
   fields: readonly ExperimentControlDescriptor[],
@@ -957,7 +986,7 @@ export function seedEntriesFromControls(
  * Transfers the quick-control values into the structured documents.
  *
  * Runtime policy keys land in `runtime_trace.policy`; fabric bandwidth/latency
- * keys land in the matching `module_bindings[].override_params`. The workload
+ * keys land in the matching model overrides and links. The workload
  * message-size multiplier is deliberately NOT rescaled — the quick-control value
  * is a multiplier applied to a different message-size source, so any conversion
  * would be a guess; a note is returned instead.
@@ -1029,7 +1058,6 @@ export function seedStructuredInput(options: {
       try {
         topologyJson = patchJsonDocument(topologyJson, "Fabric topology", (draft) => {
           const topology = ensureObjectPath(draft, ["topology"], false);
-          const bindings = topology ? arrayChild(topology, "module_bindings") || [] : [];
           fabricEntries.forEach((entry) => {
             const suffix = entry.pointer.slice(FABRIC_POINTER_PREFIX.length);
             const match = overrideKeys
@@ -1039,14 +1067,7 @@ export function seedStructuredInput(options: {
               missing.push(suffix);
               return;
             }
-            let targets = 0;
-            bindings.forEach((binding) => {
-              if (!isJsonObject(binding) || binding.module_kind !== match.kind) return;
-              const params = isJsonObject(binding.override_params) ? (binding.override_params as JsonObject) : {};
-              binding.override_params = params;
-              params[match.key] = entry.value;
-              targets += 1;
-            });
+            const targets = writeFabricField(topology, match.kind, match.key, entry.value);
             if (targets === 0) missing.push(`${match.kind}.${match.key}`);
             else written.push(`${match.kind}.${match.key}`);
           });
@@ -1099,6 +1120,7 @@ export type ControlWriteResult = { runtimeJson: string; topologyJson: string; no
  * the same "unset" state as the JSON editor.
  */
 export type ControlReadResult = {
+  mixed?: boolean;
   supported: boolean;
   found: boolean;
   value?: string | number | boolean;
@@ -1150,11 +1172,23 @@ export function readControlPointer(options: {
         return params && Object.hasOwn(params, match.key) ? scalarValue(params[match.key]) : undefined;
       })
       .filter((value): value is string | number | boolean => value !== undefined);
+    if (topology && (match.key === "bandwidth_gbps" || match.key === "latency_us")) {
+      for (const link of linksForKind(topology, match.kind)) {
+        const value = scalarValue(link[match.key]);
+        if (value !== undefined) values.push(value);
+      }
+    }
     if (!values.length) return { supported: true, found: false };
     const first = values[0];
     // A single control cannot represent divergent bindings.  Leave it alone
     // rather than silently selecting one module's value.
-    if (values.some((value) => value !== first)) return { supported: true, found: false };
+    if (
+      matchingBindings.some(
+        (binding) => !isJsonObject(binding.override_params) || !Object.hasOwn(binding.override_params, match.key),
+      ) ||
+      values.some((value) => value !== first)
+    )
+      return { supported: true, found: false, mixed: true };
     return { supported: true, found: true, value: first };
   }
 
@@ -1221,14 +1255,7 @@ export function writeControlPointer(options: {
     try {
       const topologyJson = patchJsonDocument(options.topologyJson, "Fabric topology", (draft) => {
         const topology = ensureObjectPath(draft, ["topology"], false);
-        const bindings = topology ? arrayChild(topology, "module_bindings") || [] : [];
-        bindings.forEach((binding) => {
-          if (!isJsonObject(binding) || binding.module_kind !== match.kind) return;
-          const params = isJsonObject(binding.override_params) ? (binding.override_params as JsonObject) : {};
-          binding.override_params = params;
-          assignEntry(params, match.key, options.value);
-          targets += 1;
-        });
+        targets = writeFabricField(topology, match.kind, match.key, options.value);
       });
       if (targets === 0)
         return {

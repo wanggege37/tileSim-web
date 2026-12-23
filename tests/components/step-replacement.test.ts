@@ -40,7 +40,11 @@ async function panel(runtime: RuntimeInput = standardRuntime, withModelCatalog =
     modes: Object.fromEntries(
       ["kernel_strategy", "tilelang_source", "execution_partition"].map((key) => [
         key,
-        { status: "available", reason: "test-native-admission" },
+        {
+          status: "available",
+          reason: "test-native-admission",
+          ...(key === "kernel_strategy" ? { layered_memory_preset: "cpu-prefill-qkv-v1" } : {}),
+        },
       ]),
     ),
     ...fixture,
@@ -89,6 +93,31 @@ async function panel(runtime: RuntimeInput = standardRuntime, withModelCatalog =
 }
 
 describe("step replacement window", () => {
+  it("loads the memory example only on request and preserves edits across collapse", async () => {
+    const w = await panel();
+    await w.get('[data-operation="norm_qkv"]').trigger("click");
+    await w.get('input[value="kernel_strategy"]').setValue();
+    expect(w.find(".memory-options").exists()).toBe(false);
+    expect(w.emitted("applyExample")).toBeUndefined();
+    await w
+      .findAll("button")
+      .find((b) => b.text().includes("用分层访存示例"))!
+      .trigger("click");
+    const custom = w.emitted("applyExample")![0][0] as typeof fixture.custom_inputs;
+    await w.setProps({ runtimeJson: JSON.stringify(custom.runtime_trace) });
+    await w.get('[data-operation="norm_qkv"]').trigger("click");
+    await w.get('input[value="kernel_strategy"]').setValue();
+    await w.get(".memory-options select").setValue("warm");
+    const details = w.get("details").element as HTMLDetailsElement;
+    for (const open of [false, true]) {
+      details.open = open;
+      details.dispatchEvent(new Event("toggle"));
+      await flushPromises();
+    }
+    expect((w.get(".memory-options select").element as HTMLSelectElement).value).toBe("warm");
+    w.unmount();
+  });
+
   it("publishes an idle execution source until a replacement is selected", async () => {
     const wrapper = await panel();
     const last = wrapper.emitted("change")?.at(-1);

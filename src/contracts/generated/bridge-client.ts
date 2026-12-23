@@ -23,13 +23,10 @@ import type {
   BatchEventsResponse,
   BatchListResponse,
   BatchResponse,
+  CancelRunRequest,
   CancelRunResponse,
   CapabilitiesResponse,
   CatalogResponse,
-  CliApprovalRequest,
-  CliApprovalResponse,
-  CliRevocationResponse,
-  CliSessionResponse,
   CreateRunRequest,
   CreateRunResponse,
   DeleteRunResponse,
@@ -37,6 +34,7 @@ import type {
   EvidenceAgentRequest,
   EvidenceAgentResponse,
   ExperimentDescriptorResponse,
+  ExperimentPreviewResponse,
   HealthResponse,
   LogoutPersonalAccountResponse,
   OperatorExecutionDescriptor,
@@ -64,6 +62,9 @@ import type {
   Week7CalibrationResponse,
   Week7EvidenceMapResponse,
   Week7OrchestrationResponse,
+  WorkloadCatalog,
+  WorkloadPreview,
+  WorkloadPreviewRequest,
 } from "./bridge-contracts";
 
 export interface BridgeApiTransport {
@@ -71,11 +72,11 @@ export interface BridgeApiTransport {
 }
 
 export const bridgePaths = {
-  downloadPersonalToolkit: () => "/downloads/tilesim-toolkit.zip",
-  approveCli: () => "/auth/cli/approve",
-  revokeAllCli: () => "/auth/cli/revoke",
-  cliSession: () => "/auth/cli/session",
-  logoutCli: () => "/auth/cli/session",
+  downloadPersonalToolkit: (platform?: string) => {
+    const query = new URLSearchParams();
+    if (platform !== undefined) query.set("platform", platform);
+    return `/downloads/tilesim-toolkit.zip` + (query.size ? "?" + query.toString() : "");
+  },
   reviewAllRuns: (before?: string, owner?: string) => {
     const query = new URLSearchParams();
     if (before !== undefined) query.set("before", before);
@@ -88,6 +89,15 @@ export const bridgePaths = {
   personalSession: () => "/auth/session",
   logoutPersonalAccount: () => "/auth/logout",
   manifest: () => "/manifest",
+  issueSkillTicket: () => "/skill/tickets",
+  listSkillDevices: () => "/skill/devices",
+  revokeSkillDevice: (deviceId: string) => `/skill/devices/${encodeURIComponent(deviceId)}`,
+  installSkillDevice: () => "/skill/install",
+  submitSkillSimulation: () => "/skill/simulate",
+  importSkillHistory: () => "/skill/import",
+  directTemplate: () => "/public/simulate",
+  directSimulation: () => "/public/simulate",
+  publicAvailability: () => "/public/availability",
   health: () => "/health",
   catalog: () => "/catalog",
   capabilities: () => "/capabilities",
@@ -144,6 +154,9 @@ export const bridgePaths = {
   runWeek7CalibrationExample: () => "/week7/calibration-example",
   runWeek7OrchestrationExample: () => "/week7/orchestration-example",
   getTemplate: (scenarioId: string) => `/templates/${encodeURIComponent(scenarioId)}`,
+  listWorkloads: () => "/workload-resources",
+  previewWorkload: () => "/workload-intakes/preview",
+  previewExperiment: () => "/experiments/preview",
   listRuns: () => "/runs",
   createRun: () => "/runs",
   getRun: (runId: string) => `/runs/${encodeURIComponent(runId)}`,
@@ -162,26 +175,6 @@ export const bridgePaths = {
 
 export class GeneratedBridgeClient {
   constructor(private readonly transport: BridgeApiTransport) {}
-
-  approveCli(body: CliApprovalRequest): Promise<CliApprovalResponse> {
-    return this.transport.request<CliApprovalResponse>(bridgePaths.approveCli(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  }
-
-  revokeAllCli(): Promise<CliRevocationResponse> {
-    return this.transport.request<CliRevocationResponse>(bridgePaths.revokeAllCli(), { method: "POST" });
-  }
-
-  cliSession(): Promise<CliSessionResponse> {
-    return this.transport.request<CliSessionResponse>(bridgePaths.cliSession(), {});
-  }
-
-  logoutCli(): Promise<CliRevocationResponse> {
-    return this.transport.request<CliRevocationResponse>(bridgePaths.logoutCli(), { method: "DELETE" });
-  }
 
   reviewAllRuns(before?: string, owner?: string): Promise<AdminRunPage> {
     return this.transport.request<AdminRunPage>(bridgePaths.reviewAllRuns(before, owner), {});
@@ -521,6 +514,26 @@ export class GeneratedBridgeClient {
     return this.transport.request<TemplateResponse>(bridgePaths.getTemplate(scenarioId), {});
   }
 
+  listWorkloads(): Promise<WorkloadCatalog> {
+    return this.transport.request<WorkloadCatalog>(bridgePaths.listWorkloads(), {});
+  }
+
+  previewWorkload(body: WorkloadPreviewRequest): Promise<WorkloadPreview> {
+    return this.transport.request<WorkloadPreview>(bridgePaths.previewWorkload(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  previewExperiment(body: CreateRunRequest): Promise<ExperimentPreviewResponse> {
+    return this.transport.request<ExperimentPreviewResponse>(bridgePaths.previewExperiment(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
   listRuns(): Promise<RunListResponse> {
     return this.transport.request<RunListResponse>(bridgePaths.listRuns(), {});
   }
@@ -541,10 +554,11 @@ export class GeneratedBridgeClient {
     return this.transport.request<DeleteRunResponse>(bridgePaths.deleteRun(runId), { method: "DELETE" });
   }
 
-  cancelRun(runId: string, idempotencyKey: string): Promise<CancelRunResponse> {
+  cancelRun(runId: string, body: CancelRunRequest, idempotencyKey: string): Promise<CancelRunResponse> {
     return this.transport.request<CancelRunResponse>(bridgePaths.cancelRun(runId), {
       method: "POST",
-      headers: { "Idempotency-Key": idempotencyKey },
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(body),
     });
   }
 

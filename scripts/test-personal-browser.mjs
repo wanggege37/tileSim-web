@@ -1,7 +1,7 @@
 // Launched by test_multiuser with a disposable installation. The browser's HTTPS
 // origin is fulfilled locally by Playwright. This test exercises no TLS handshake.
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { chromium } from "@playwright/test";
 
@@ -14,17 +14,27 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // Bound the disposable HTTP fixture's backlog during parallel module loads.
+  const pending = [];
+  let active = 0;
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
     const headers = await request.allHeaders();
-    const response = await route.fetch({
-      url: "http://127.0.0.1:" + port + url.pathname + url.search,
-      headers,
-      maxRedirects: 0,
-    });
-    await route.fulfill({ response });
+    if (active >= 4) await new Promise((resolve) => pending.push(resolve));
+    else active++;
+    try {
+      const response = await route.fetch({
+        url: "http://127.0.0.1:" + port + url.pathname + url.search,
+        headers,
+        maxRedirects: 0,
+      });
+      await route.fulfill({ response });
+    } finally {
+      if (pending.length) pending.shift()();
+      else active--;
+    }
   });
   const name = "qa-" + randomUUID();
   const password = randomUUID();
@@ -39,22 +49,17 @@ try {
     assert.deepEqual(await page.evaluate(async () => (await fetch("/api/runs")).json()), { runs: [] });
   };
   await page.goto(origin + "/skill");
-  await page.getByRole("button", { name: "立即注册", exact: true }).click();
-  await signIn(true);
-  await page.getByRole("button", { name: /CLI 配对与授权/ }).click();
-  await page.locator("#cli-code").fill(randomBytes(32).toString("hex"));
-  await page.getByRole("button", { name: "授权只读访问" }).click();
-  await page.getByText(/已授权只读访问/).waitFor();
-  await page.getByRole("button", { name: "撤销全部 CLI 授权" }).click();
-  await page.getByText(/已撤销本账号的全部 CLI 授权，共 1 项/).waitFor();
-  await page.keyboard.press("Escape");
+  await page.locator(".skill-guide__intro button").waitFor();
+  assert.equal(await page.locator("#account-name, #cli-code").count(), 0);
   const download = await page.evaluate(async () => {
-    const response = await fetch(document.querySelector(".skill-guide__intro a[download]").href);
+    const response = await fetch("/api/downloads/tilesim-toolkit.zip");
     const bytes = new Uint8Array(await response.arrayBuffer());
     return [response.status, response.headers.get("cache-control"), bytes[0], bytes[1]];
   });
   assert.deepEqual(download, [200, "no-store", 80, 75]);
   await page.goto(origin + "/overview");
+  await page.getByRole("button", { name: "立即注册", exact: true }).click();
+  await signIn(true);
   await page.reload();
   await logout.waitFor();
   const session = (await page.context().cookies(origin)).find((cookie) => cookie.name === "__Host-tilesim");

@@ -1,3 +1,4 @@
+export { default as WorkloadEvidence } from "./WorkloadEvidence.vue";
 export {
   fetchArtifactManifest,
   fetchRunEvidence,

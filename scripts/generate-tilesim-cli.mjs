@@ -1,4 +1,5 @@
 import {readFileSync, writeFileSync} from "node:fs";
+import { canonicalBridgeRevision } from "./bridge-schema-revision.mjs";
 import Ajv2020 from "ajv/dist/2020.js";
 
 const read = url => JSON.parse(readFileSync(url, "utf8"));
@@ -25,7 +26,7 @@ for (const [path, item] of Object.entries(openapi.paths)) {
       bodyRequired: op.requestBody?.required ?? false});
   }
 }
-const adapters = new Set(["auth.login", "experiment.validate", "experiment.design_space", "run.wait", "run.summary", "run.compare", "artifact.get", "replay.read"]);
+const adapters = new Set(["experiment.validate", "experiment.design_space", "run.wait", "run.summary", "run.compare", "artifact.get", "replay.read"]);
 const commands = {};
 for (const [id, cap] of Object.entries(catalog.capabilities)) {
   for (const op of [...(cap.operation_ids ?? []), ...(cap.probe_operation_ids ?? []), ...(cap.contract_only_operation_ids ?? [])]) {
@@ -37,8 +38,16 @@ for (const [id, cap] of Object.entries(catalog.capabilities)) {
     ...(cap.requirements ? {requirements: cap.requirements} : {}),
     operations: cap.operation_ids.map(id => ({id, ...operations.get(id)}))};
 }
+const revision = canonicalBridgeRevision();
+if (catalog.contract.schema_set_revision !== revision) {
+  if (process.argv.includes("--check")) throw new Error("Bridge contracts changed. Run pnpm cli:generate");
+  const source = readFileSync(catalogUrl, "utf8");
+  const updated = source.replace(/("schema_set_revision"\s*:\s*")sha256:[0-9a-f]{64}"/u, '$1' + revision + '"');
+  if (JSON.parse(updated).contract.schema_set_revision !== revision) throw new Error("Invalid CLI catalog revision");
+  writeFileSync(catalogUrl, updated);
+}
 const output = JSON.stringify({apiVersion: catalog.contract.api_version,
-  schemaRevision: openapi["x-tilesim-contract"].schema_set_revision ?? catalog.contract.schema_set_revision,
+  schemaRevision: revision,
   apiPath: openapi.servers[0].url, commands}, null, 2) + "\n";
 const target = new URL("../tools/tilesim-cli/commands.generated.json", import.meta.url);
 if (process.argv.includes("--check")) {

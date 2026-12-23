@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { Workflow } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
 import DisclosureSummary from "../../components/ui/DisclosureSummary.vue";
@@ -16,6 +16,7 @@ import {
   authoringForRuntime,
   customInputsForRuntime,
   inferenceSteps,
+  matchesMemoryRequest,
   examplesForRuntime,
   modelCatalogForRuntime,
   readDenseExecution,
@@ -51,6 +52,10 @@ const labels: Record<ReplacementMode, string> = {
 };
 const mode = ref<ReplacementMode | "">("");
 const open = ref(false);
+const opened = ref(false);
+watch(open, (value) => {
+  if (value) opened.value = true;
+});
 const selectedIds = ref<string[]>([]);
 const activeId = ref("");
 const exampleIssues = ref<string[]>([]);
@@ -306,6 +311,19 @@ function previewExample() {
     exampleIssues.value = ["请求表还不能读取。"];
   }
 }
+async function loadMemoryExample() {
+  const custom = query.data.value?.custom_inputs;
+  const example = query.data.value?.examples?.kernel_strategy;
+  if (!custom || !example) return;
+  mode.value = "";
+  selectedIds.value = [];
+  publishIdle();
+  emit("applyExample", custom);
+  await nextTick();
+  if (!matchesMemoryRequest(props.runtimeJson)) return;
+  selectMode("kernel_strategy");
+  arm(exampleStepId("kernel_strategy", example, custom.runtime_trace));
+}
 function confirmExample() {
   const custom = customInputsForRuntime(query.data.value, props.runtimeJson);
   const example = mode.value ? examplesForRuntime(query.data.value, props.runtimeJson)?.[mode.value] : null;
@@ -355,7 +373,7 @@ watch(modelBinding, (binding) => {
 <template>
   <details class="step-replacement" @toggle="open = ($event.target as HTMLDetailsElement).open">
     <DisclosureSummary :title="t('替换执行步骤')" :icon="Workflow" />
-    <div v-if="open" class="step-replacement__body">
+    <div v-if="opened" class="step-replacement__body">
       <p v-if="query.data.value?.authoring && !scenarioQualified" class="operator-warning" role="alert">
         当前场景与精度不在 Bridge 声明的执行替换资格内。
       </p>
@@ -460,6 +478,20 @@ watch(modelBinding, (binding) => {
             >
               {{ issue }}
             </p>
+            <button
+              v-if="
+                mode === 'kernel_strategy' &&
+                activeStep?.phase === 'prefill' &&
+                activeStep.operation === 'norm_qkv' &&
+                query.data.value?.modes.kernel_strategy.layered_memory_preset &&
+                !matchesMemoryRequest(runtimeJson)
+              "
+              type="button"
+              class="button button--secondary button--small"
+              @click="loadMemoryExample"
+            >
+              {{ t("用分层访存示例替换请求与拓扑") }}
+            </button>
             <button
               v-if="exampleIssues.length"
               type="button"

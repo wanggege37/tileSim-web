@@ -1,0 +1,16 @@
+[Unit]
+Description=TileSim main release worker
+After=tilesim-manager-db.service
+Wants=tilesim-manager-db.service
+[Service]
+WorkingDirectory=%h/tilesim-personal/http-trial/deploy-manager
+ExecStart=%h/tilesim-personal/http-trial/venv/bin/python -Bu app/worker.py
+Restart=always
+RestartSec=5
+Nice=12
+CPUQuota=1200%
+MemoryMax=24G
+TasksMax=512
+UMask=0077
+[Install]
+WantedBy=default.target

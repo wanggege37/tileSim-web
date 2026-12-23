@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { backendVersion, comparableVersions } from "../lib/run-version";
+import type { ApiRun } from "../contracts/generated/bridge-contracts";
 import { computed } from "vue";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus } from "@lucide/vue";
 import { formatNumber, statusLabel } from "../lib/format";
@@ -9,7 +11,7 @@ import { useI18n } from "../i18n";
 
 interface ComparisonItem {
   id: string;
-  run?: { run_name?: string | null };
+  run?: ApiRun;
   data: { artifacts: ReportBundle; input: { runtime_trace: RuntimeTraceInput | null } };
 }
 
@@ -44,18 +46,37 @@ function metric(item: ComparisonItem, key: MetricKey): number | LosslessInteger 
   return values[key];
 }
 
+const versions = computed(() => comparableVersions(selected.value[0]?.run, selected.value[1]?.run));
+const sameBasis = computed(() => {
+  const [a, b] = selected.value.map((item) => item.run);
+  return Boolean(
+    a &&
+    b &&
+    a.fidelity_policy === b.fidelity_policy &&
+    a.report_mode === b.report_mode &&
+    a.time_basis === b.time_basis,
+  );
+});
+const canRank = computed(
+  () =>
+    versions.value === "same" &&
+    sameBasis.value &&
+    selected.value[0]?.run?.scenario_id === selected.value[1]?.run?.scenario_id,
+);
+
 function outcome(a: unknown, b: unknown, lower = true) {
+  if (!canRank.value) return "neutral";
   const comparison = compareLosslessValues(a, b);
   if (comparison === null || comparison === 0) return "neutral";
   return comparison < 0 === lower ? "improved" : "worsened";
 }
 
 function delta(a: unknown, b: unknown) {
-  return losslessDeltaText(a, b);
+  return sameBasis.value ? losslessDeltaText(a, b) : "—";
 }
 
 function percentDelta(a: unknown, b: unknown) {
-  return losslessPercentDeltaText(a, b);
+  return sameBasis.value ? losslessPercentDeltaText(a, b) : "—";
 }
 
 const measurements: Array<[string, MetricKey, string, boolean]> = [
@@ -112,16 +133,33 @@ const requestIds = computed(() =>
       </div>
     </header>
 
-    <section class="comparison-highlights">
+    <details class="comparison-basis" :open="!canRank">
+      <summary>
+        {{ t("比较条件") }} ·
+        {{ versions === "unknown" ? t("版本未知") : versions === "different" ? t("后端版本不同") : t("后端版本一致") }}
+      </summary>
+      <p v-if="!canRank">
+        {{ sameBasis ? t("仅展示数值差异，无法归因于调参。") : t("统计口径不同，仅展示各自原值。") }}
+      </p>
+      <p v-for="(item, index) in selected" :key="item.id">
+        {{ index ? "B" : "A" }} · {{ backendVersion(item.run).slice(0, 12) || t("版本未知") }} ·
+        {{ item.run?.scenario_id || "—" }} · {{ item.run?.input_mode || "—" }} · {{ t("请求保真度") }}
+        {{ item.run?.fidelity_policy || "—" }} · {{ t("请求数") }}
+        {{ item.data.artifacts.metrics?.request_metrics?.length ?? "—" }}
+      </p>
+    </details>
+    <section v-if="sameBasis" class="comparison-highlights">
       <article
         :class="outcome(metric(selected[0], 'end_to_end_latency_us'), metric(selected[1], 'end_to_end_latency_us'))"
       >
         <component
           :is="
-            outcome(metric(selected[0], 'end_to_end_latency_us'), metric(selected[1], 'end_to_end_latency_us')) ===
-            'improved'
-              ? ArrowDownRight
-              : ArrowUpRight
+            !canRank
+              ? Minus
+              : outcome(metric(selected[0], 'end_to_end_latency_us'), metric(selected[1], 'end_to_end_latency_us')) ===
+                  'improved'
+                ? ArrowDownRight
+                : ArrowUpRight
           "
           :size="20"
         />
@@ -136,9 +174,11 @@ const requestIds = computed(() =>
       <article :class="outcome(metric(selected[0], 'throughput'), metric(selected[1], 'throughput'), false)">
         <component
           :is="
-            outcome(metric(selected[0], 'throughput'), metric(selected[1], 'throughput'), false) === 'improved'
-              ? ArrowUpRight
-              : ArrowDownRight
+            !canRank
+              ? Minus
+              : outcome(metric(selected[0], 'throughput'), metric(selected[1], 'throughput'), false) === 'improved'
+                ? ArrowUpRight
+                : ArrowDownRight
           "
           :size="20"
         />
@@ -273,3 +313,20 @@ const requestIds = computed(() =>
     <p class="comparison-scope">{{ t("比较只描述两次模拟输出的差异，不等同于真实系统性能承诺。") }}</p>
   </div>
 </template>
+
+<style scoped>
+.comparison-basis {
+  padding: 10px 14px;
+  background: var(--surface-muted, #64748b0d);
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.comparison-basis summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.comparison-basis p {
+  margin: 6px 0 0;
+}
+</style>

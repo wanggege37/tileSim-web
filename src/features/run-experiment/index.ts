@@ -9,6 +9,7 @@ export { default as TopologyGraphEditor } from "./TopologyGraphEditor.vue";
 export { layoutTopology } from "./topology-layout";
 export { parseTopologyDocument, topologyJson } from "./topology-graph";
 export type { TopologyDevice, TopologyDomain, TopologyDocument, TopologyLink } from "./topology-graph";
+export { default as WorkloadInputPanel } from "./WorkloadInputPanel.vue";
 export { default as ExperimentSubmitCard } from "./ExperimentSubmitCard.vue";
 export { default as TracePackageInputPanel } from "./TracePackageInputPanel.vue";
 export { default as DeviceInventoryForm } from "./DeviceInventoryForm.vue";

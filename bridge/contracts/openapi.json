@@ -3,7 +3,7 @@
   "info": {
     "title": "TileSim Local Bridge API",
     "version": "tilesim.bridge.api.v1",
-    "description": "Local desktop or isolated personal workspace Bridge. In personal mode registration and login are public. Browser writes require an exact Origin. Use HTTPS except on the explicitly configured private HTTP trial. A terminal or local Agent pairs its own CLI process via browser approval. Requests require a short-lived personal Bearer token and X-TileSim-Grant after pairing. CLI cannot use account, admin or server-side Agent routes."
+    "description": "Local desktop or isolated personal workspace Bridge. In personal mode registration and login are public. Browser writes require an exact Origin. Use HTTPS except on the explicitly configured private HTTP trial. The installed personal Skill signs submissions for its workspace. Web sessions manage devices."
   },
   "servers": [
     {
@@ -379,6 +379,18 @@
       "request_attribution": "request-attribution.json"
     },
     "artifacts": {
+      "client-delivery": {
+        "file_name": "client-delivery.json",
+        "report_kind": null,
+        "schema_identities": ["tilesim.bridge.client_delivery.v1"],
+        "run_id_pointer": "/run_id"
+      },
+      "workload-evidence": {
+        "file_name": "workload-evidence.json",
+        "report_kind": null,
+        "schema_identities": ["tilesim.bridge.workload_evidence.v1"],
+        "run_id_pointer": "/run_id"
+      },
       "input-runtime-trace": {
         "file_name": "input-runtime-trace.json",
         "report_kind": null
@@ -594,174 +606,36 @@
     "/downloads/tilesim-toolkit.zip": {
       "get": {
         "operationId": "downloadPersonalToolkit",
-        "summary": "Download the CLI and Skill bundle with a personal browser session",
-        "security": [
-          { "BrowserSession": [] },
-          { "HttpTrialSession": [] }
+        "summary": "Download the public TileSim Skill bundle",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["win-x64"]
+            }
+          }
         ],
+        "security": [],
         "responses": {
           "200": {
             "description": "TileSim toolkit archive",
             "content": {
               "application/zip": {
-                "schema": { "type": "string", "format": "binary" }
-              }
-            }
-          },
-          "401": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" },
-          "404": { "description": "Archive unavailable" },
-          "503": { "$ref": "#/components/responses/Error" }
-        }
-      }
-    },
-    "/auth/cli/approve": {
-      "post": {
-        "operationId": "approveCli",
-        "summary": "Approve the terminal challenge for up to 10 minutes using a browser session",
-        "security": [
-          {
-            "BrowserSession": []
-          },
-          {
-            "HttpTrialSession": []
-          }
-        ],
-        "x-client-response-type": "CliApprovalResponse",
-        "responses": {
-          "200": {
-            "description": "Approve the terminal challenge for up to 10 minutes using a browser session",
-            "content": {
-              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CliApprovalResponse"
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
           "403": {
             "$ref": "#/components/responses/Error"
           },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "x-client-request-type": "CliApprovalRequest",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CliApprovalRequest"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/auth/cli/revoke": {
-      "post": {
-        "operationId": "revokeAllCli",
-        "summary": "Revoke all CLI grants for the current browser user",
-        "security": [
-          {
-            "BrowserSession": []
-          },
-          {
-            "HttpTrialSession": []
-          }
-        ],
-        "x-client-response-type": "CliRevocationResponse",
-        "responses": {
-          "200": {
-            "description": "Revoke all CLI grants for the current browser user",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CliRevocationResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/auth/cli/session": {
-      "get": {
-        "operationId": "cliSession",
-        "summary": "Check the terminal pairing and obtain its grant ID",
-        "security": [
-          {
-            "CliBearer": []
-          }
-        ],
-        "x-client-response-type": "CliSessionResponse",
-        "responses": {
-          "200": {
-            "description": "Check the terminal pairing and obtain its grant ID",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CliSessionResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "logoutCli",
-        "summary": "Revoke the current terminal grant",
-        "security": [
-          {
-            "CliBearer": [],
-            "CliGrant": []
-          }
-        ],
-        "x-client-response-type": "CliRevocationResponse",
-        "responses": {
-          "200": {
-            "description": "Revoke the current terminal grant",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CliRevocationResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
+          "404": {
+            "description": "Archive unavailable"
           },
           "503": {
             "$ref": "#/components/responses/Error"
@@ -931,8 +805,12 @@
       "get": {
         "operationId": "personalSession",
         "security": [
-          { "BrowserSession": [] },
-          { "HttpTrialSession": [] }
+          {
+            "BrowserSession": []
+          },
+          {
+            "HttpTrialSession": []
+          }
         ],
         "x-client-response-type": "PersonalAccountResponse",
         "responses": {
@@ -978,6 +856,303 @@
           },
           "default": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/skill/tickets": {
+      "post": {
+        "operationId": "issueSkillTicket",
+        "security": [
+          {
+            "BrowserSession": []
+          },
+          {
+            "HttpTrialSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-TileSim-Account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Single-use 30 minute installation ticket and device_id"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/skill/devices": {
+      "get": {
+        "operationId": "listSkillDevices",
+        "security": [
+          {
+            "BrowserSession": []
+          },
+          {
+            "HttpTrialSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current account devices and pending tickets"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/skill/devices/{device_id}": {
+      "delete": {
+        "operationId": "revokeSkillDevice",
+        "security": [
+          {
+            "BrowserSession": []
+          },
+          {
+            "HttpTrialSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device revoked"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/skill/install": {
+      "post": {
+        "operationId": "installSkillDevice",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["device_id", "agent", "ticket", "public_key"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One-time ticket exchanged for public key registration"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/skill/simulate": {
+      "post": {
+        "operationId": "submitSkillSimulation",
+        "security": [
+          {
+            "SkillSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/create-run-request.schema.json"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Committed personal run with artifacts and ephemeral=false"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/skill/import": {
+      "post": {
+        "operationId": "importSkillHistory",
+        "security": [
+          {
+            "SkillSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ephemeral", "run", "manifest", "artifacts"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Imported local evidence with original run_id"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/public/simulate": {
+      "get": {
+        "operationId": "directTemplate",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-TileSim-Scenario",
+            "schema": {
+              "enum": ["s1_des_example", "pd_disaggregation_example"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Synthetic scenario inputs for a direct simulation"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "directSimulation",
+        "security": [],
+        "description": "One synchronous, temporary synthetic simulation or validation. No credentials, history or retries.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-TileSim-Mode",
+            "schema": {
+              "enum": ["run", "validate", "replay"],
+              "default": "run"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/create-run-request.schema.json"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Validation status or terminal run with verified JSON artifacts encoded as base64",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": ["valid", "submitted"],
+                      "properties": {
+                        "valid": {
+                          "const": true
+                        },
+                        "submitted": {
+                          "const": false
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": ["ephemeral", "run"],
+                      "properties": {
+                        "ephemeral": {
+                          "const": true
+                        },
+                        "run": {
+                          "type": "object"
+                        },
+                        "manifest": {
+                          "type": "object"
+                        },
+                        "artifacts": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/public/availability": {
+      "get": {
+        "operationId": "publicAvailability",
+        "security": [],
+        "description": "Minimal anonymous readiness check. The usual contract headers identify compatibility.",
+        "responses": {
+          "200": {
+            "description": "Service readiness, without account or deployment details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["product", "protocol", "execution_ready"],
+                  "properties": {
+                    "product": {
+                      "const": "tilesim"
+                    },
+                    "protocol": {
+                      "const": 1
+                    },
+                    "execution_ready": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2708,25 +2883,37 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "mode",
-                  "api_key",
-                  "base_url"
-                ],
+                "required": ["mode", "api_key", "base_url"],
                 "oneOf": [
-                  { "properties": { "mode": { "enum": ["models"] } } },
-                  { "properties": { "mode": { "enum": ["test"] } }, "required": ["model"] },
-                  { "properties": { "mode": { "enum": ["chat"] } }, "required": ["model", "messages"] }
+                  {
+                    "properties": {
+                      "mode": {
+                        "enum": ["models"]
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "mode": {
+                        "enum": ["test"]
+                      }
+                    },
+                    "required": ["model"]
+                  },
+                  {
+                    "properties": {
+                      "mode": {
+                        "enum": ["chat"]
+                      }
+                    },
+                    "required": ["model", "messages"]
+                  }
                 ],
                 "additionalProperties": false,
                 "properties": {
                   "mode": {
                     "type": "string",
-                    "enum": [
-                      "models",
-                      "test",
-                      "chat"
-                    ]
+                    "enum": ["models", "test", "chat"]
                   },
                   "protocol": {
                     "type": "string",
@@ -2761,18 +2948,12 @@
                     "maxItems": 12,
                     "items": {
                       "type": "object",
-                      "required": [
-                        "role",
-                        "text"
-                      ],
+                      "required": ["role", "text"],
                       "additionalProperties": false,
                       "properties": {
                         "role": {
                           "type": "string",
-                          "enum": [
-                            "user",
-                            "assistant"
-                          ]
+                          "enum": ["user", "assistant"]
                         },
                         "text": {
                           "type": "string",
@@ -2932,6 +3113,91 @@
         }
       }
     },
+    "/workload-resources": {
+      "get": {
+        "operationId": "listWorkloads",
+        "x-client-response-type": "WorkloadCatalog",
+        "responses": {
+          "200": {
+            "description": "WorkloadCatalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkloadCatalog"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/workload-intakes/preview": {
+      "post": {
+        "operationId": "previewWorkload",
+        "x-client-response-type": "WorkloadPreview",
+        "responses": {
+          "200": {
+            "description": "WorkloadPreview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkloadPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-client-request-type": "WorkloadPreviewRequest",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkloadPreviewRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/experiments/preview": {
+      "post": {
+        "operationId": "previewExperiment",
+        "x-client-request-type": "CreateRunRequest",
+        "x-client-response-type": "ExperimentPreviewResponse",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/create-run-request.schema.json"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Validated topology after input materialization. No execution or persistent run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentPreviewResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/runs": {
       "get": {
         "operationId": "listRuns",
@@ -3019,29 +3285,14 @@
       ],
       "post": {
         "operationId": "cancelRun",
+        "x-client-request-type": "CancelRunRequest",
         "x-client-response-type": "CancelRunResponse",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["run_id", "backend_identity", "schema_set_revision"],
-                "properties": {
-                  "run_id": {
-                    "type": "string"
-                  },
-                  "backend_identity": {
-                    "type": "object"
-                  },
-                  "schema_set_revision": {
-                    "type": "string"
-                  },
-                  "request_digest": {
-                    "type": "string"
-                  }
-                }
+                "$ref": "#/components/schemas/CancelRunRequest"
               }
             }
           }
@@ -3287,6 +3538,12 @@
   },
   "components": {
     "securitySchemes": {
+      "SkillSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-TileSim-Device",
+        "description": "Device ID, Unix seconds, nonce and Ed25519 signature bound to origin, route and body digest. Submission and import only."
+      },
       "BrowserSession": {
         "type": "apiKey",
         "name": "__Host-tilesim",
@@ -3296,17 +3553,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "tilesim_http_trial",
-        "description": "Only on the explicitly configured private HTTP trial origin. HttpOnly, SameSite=Strict, Path=/api. Replaces the HTTPS browser cookie for browser APIs, including CLI approval and toolkit download."
-      },
-      "CliBearer": {
-        "type": "http",
-        "scheme": "bearer",
-        "bearerFormat": "tscli_ followed by 64 lowercase hex characters"
-      },
-      "CliGrant": {
-        "type": "apiKey",
-        "name": "X-TileSim-Grant",
-        "in": "header"
+        "description": "Only on the explicitly configured private HTTP trial origin. HttpOnly, SameSite=Strict, Path=/api. Replaces the HTTPS browser cookie for browser APIs."
       }
     },
     "parameters": {
@@ -3461,106 +3708,6 @@
       }
     },
     "schemas": {
-      "CliApprovalRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "challenge",
-          "scope"
-        ],
-        "properties": {
-          "challenge": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "scope": {
-            "type": "string",
-            "enum": [
-              "read",
-              "manage"
-            ]
-          }
-        }
-      },
-      "CliApprovalResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "grant_id",
-          "scope",
-          "expires_at"
-        ],
-        "properties": {
-          "grant_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "scope": {
-            "type": "string",
-            "enum": [
-              "read",
-              "manage"
-            ]
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "CliSessionResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "grant_id",
-          "scope",
-          "expires_at",
-          "user_id",
-          "username",
-          "workspace_id"
-        ],
-        "properties": {
-          "grant_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "scope": {
-            "type": "string",
-            "enum": [
-              "read",
-              "manage"
-            ]
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "username": {
-            "type": "string"
-          },
-          "workspace_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
-      "CliRevocationResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "revoked"
-        ],
-        "properties": {
-          "revoked": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
       "AdminRunPage": {
         "$ref": "./schemas/admin-run-page.schema.json"
       },
@@ -3569,9 +3716,7 @@
       },
       "LogoutPersonalAccountResponse": {
         "type": "object",
-        "required": [
-          "logged_out"
-        ],
+        "required": ["logged_out"],
         "properties": {
           "logged_out": {
             "type": "boolean",
@@ -3588,6 +3733,9 @@
       "HealthResponse": {
         "type": "object",
         "properties": {
+          "cancel_backend_identity": {
+            "type": "object"
+          },
           "versions_match": {
             "type": "boolean"
           },
@@ -3703,6 +3851,15 @@
         "type": "object",
         "required": ["schema_version", "default_gpu_participation_mode", "cycle_scope", "dependencies", "run_surface"],
         "properties": {
+          "workload_intake": {
+            "type": "boolean"
+          },
+          "experiment_preview": {
+            "type": "boolean"
+          },
+          "routed_contention": {
+            "type": "boolean"
+          },
           "schema_version": {
             "const": "tilesim.runtime_capabilities.v1"
           },
@@ -4014,6 +4171,546 @@
             }
           }
         ]
+      },
+      "WorkloadCatalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["resource_id", "label", "sha256", "bytes", "request_count", "model_id"],
+              "properties": {
+                "resource_id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "bytes": {
+                  "type": "integer"
+                },
+                "request_count": {
+                  "type": "integer"
+                },
+                "model_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["workload", "synthetic", "canonical", "package", "empirical"]
+                },
+                "seed": {
+                  "type": "string"
+                },
+                "physical_run_id": {
+                  "type": "string"
+                },
+                "online_scheduling": {
+                  "type": "boolean"
+                },
+                "delivery_profile": {
+                  "type": "string"
+                },
+                "eligible_records": {
+                  "type": "integer"
+                },
+                "scenario": {
+                  "type": "string"
+                },
+                "hardware_catalog": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "memory_bytes", "bandwidth_GBps", "float16", "bfloat16"],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "memory_bytes": {
+                        "type": "integer"
+                      },
+                      "bandwidth_GBps": {
+                        "type": "number"
+                      },
+                      "float16": {
+                        "type": "number"
+                      },
+                      "bfloat16": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                },
+                "catalog_sha256": {
+                  "type": "string"
+                },
+                "copy_bandwidth_GBps": {
+                  "type": "number"
+                },
+                "launch_overhead_ps": {
+                  "type": "integer"
+                },
+                "recovery_profile": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "requests",
+                    "participants",
+                    "standby_device",
+                    "checkpoints",
+                    "detection_ps",
+                    "attempt_ps",
+                    "backoff_ps",
+                    "timeout_ps",
+                    "max_attempts",
+                    "pause_ps"
+                  ],
+                  "properties": {
+                    "requests": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "participants": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "standby_device": {
+                      "type": "string"
+                    },
+                    "checkpoints": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "detection_ps": {
+                      "type": "integer"
+                    },
+                    "attempt_ps": {
+                      "type": "integer"
+                    },
+                    "backoff_ps": {
+                      "type": "integer"
+                    },
+                    "timeout_ps": {
+                      "type": "integer"
+                    },
+                    "max_attempts": {
+                      "type": "integer"
+                    },
+                    "pause_ps": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "WorkloadPreviewRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resource_id", "sha256"],
+        "properties": {
+          "online_policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scheduler",
+              "max_active_requests",
+              "max_batch_size",
+              "max_batch_tokens",
+              "kv_capacity_tokens",
+              "incremental_kv"
+            ],
+            "properties": {
+              "scheduler": {
+                "type": "string",
+                "enum": ["native", "fair", "mixed"]
+              },
+              "max_active_requests": {
+                "type": "integer",
+                "enum": [1, 2]
+              },
+              "max_batch_size": {
+                "type": "integer",
+                "enum": [1, 2]
+              },
+              "max_batch_tokens": {
+                "type": "integer",
+                "enum": [16, 24, 32]
+              },
+              "kv_capacity_tokens": {
+                "type": "integer",
+                "enum": [32, 64]
+              },
+              "incremental_kv": {
+                "type": "boolean"
+              }
+            }
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "hardware": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dtype", "devices", "reserve_gb"],
+            "properties": {
+              "dtype": {
+                "type": "string",
+                "enum": ["float16", "bfloat16"]
+              },
+              "devices": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reserve_gb": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16
+              }
+            }
+          },
+          "recovery": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["request_id", "after_output_tokens", "mode"],
+            "properties": {
+              "request_id": {
+                "type": "string"
+              },
+              "after_output_tokens": {
+                "type": "integer",
+                "enum": [1, 2]
+              },
+              "mode": {
+                "type": "string",
+                "enum": ["retain", "recompute", "first", "retry"]
+              },
+              "failed_device": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "WorkloadPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["preview_id", "input_sha256", "expires_at", "schema_set_revision", "resource"],
+        "properties": {
+          "online_policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scheduler",
+              "max_active_requests",
+              "max_batch_size",
+              "max_batch_tokens",
+              "kv_capacity_tokens",
+              "incremental_kv"
+            ],
+            "properties": {
+              "scheduler": {
+                "type": "string",
+                "enum": ["native", "fair", "mixed"]
+              },
+              "max_active_requests": {
+                "type": "integer",
+                "enum": [1, 2]
+              },
+              "max_batch_size": {
+                "type": "integer",
+                "enum": [1, 2]
+              },
+              "max_batch_tokens": {
+                "type": "integer",
+                "enum": [16, 24, 32]
+              },
+              "kv_capacity_tokens": {
+                "type": "integer",
+                "enum": [32, 64]
+              },
+              "incremental_kv": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview_id": {
+            "type": "string"
+          },
+          "input_sha256": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "integer"
+          },
+          "schema_set_revision": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["resource_id", "label", "sha256", "bytes", "request_count", "model_id"],
+            "properties": {
+              "resource_id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              },
+              "request_count": {
+                "type": "integer"
+              },
+              "model_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["workload", "synthetic", "canonical", "package", "empirical"]
+              },
+              "seed": {
+                "type": "string"
+              },
+              "physical_run_id": {
+                "type": "string"
+              },
+              "online_scheduling": {
+                "type": "boolean"
+              },
+              "delivery_profile": {
+                "type": "string"
+              },
+              "eligible_records": {
+                "type": "integer"
+              },
+              "scenario": {
+                "type": "string"
+              },
+              "hardware_catalog": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "memory_bytes", "bandwidth_GBps", "float16", "bfloat16"],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "memory_bytes": {
+                      "type": "integer"
+                    },
+                    "bandwidth_GBps": {
+                      "type": "number"
+                    },
+                    "float16": {
+                      "type": "number"
+                    },
+                    "bfloat16": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "catalog_sha256": {
+                "type": "string"
+              },
+              "copy_bandwidth_GBps": {
+                "type": "number"
+              },
+              "launch_overhead_ps": {
+                "type": "integer"
+              },
+              "recovery_profile": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "requests",
+                  "participants",
+                  "standby_device",
+                  "checkpoints",
+                  "detection_ps",
+                  "attempt_ps",
+                  "backoff_ps",
+                  "timeout_ps",
+                  "max_attempts",
+                  "pause_ps"
+                ],
+                "properties": {
+                  "requests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "participants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "standby_device": {
+                    "type": "string"
+                  },
+                  "checkpoints": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "detection_ps": {
+                    "type": "integer"
+                  },
+                  "attempt_ps": {
+                    "type": "integer"
+                  },
+                  "backoff_ps": {
+                    "type": "integer"
+                  },
+                  "timeout_ps": {
+                    "type": "integer"
+                  },
+                  "max_attempts": {
+                    "type": "integer"
+                  },
+                  "pause_ps": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          "hardware": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dtype", "devices", "reserve_gb"],
+            "properties": {
+              "dtype": {
+                "type": "string",
+                "enum": ["float16", "bfloat16"]
+              },
+              "devices": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reserve_gb": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16
+              }
+            }
+          },
+          "recovery": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["request_id", "after_output_tokens", "mode"],
+            "properties": {
+              "request_id": {
+                "type": "string"
+              },
+              "after_output_tokens": {
+                "type": "integer",
+                "enum": [1, 2]
+              },
+              "mode": {
+                "type": "string",
+                "enum": ["retain", "recompute", "first", "retry"]
+              },
+              "failed_device": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "CancelRunRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["run_id", "backend_identity", "schema_set_revision"],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "backend_identity": {
+            "type": "object"
+          },
+          "schema_set_revision": {
+            "type": "string"
+          },
+          "request_digest": {
+            "type": "string"
+          }
+        }
+      },
+      "ExperimentPreviewResponse": {
+        "type": "object",
+        "required": ["schema_set_revision", "backend_identity", "input_sha256", "domains"],
+        "properties": {
+          "schema_set_revision": {
+            "type": "string"
+          },
+          "backend_identity": {
+            "type": "object"
+          },
+          "input_sha256": {
+            "type": "string"
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["domain_id", "module_binding", "links", "override_params"],
+              "properties": {
+                "domain_id": {
+                  "type": "string"
+                },
+                "module_binding": {
+                  "type": "string"
+                },
+                "links": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "override_params": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       },
       "CancelRunResponse": {
         "type": "object",

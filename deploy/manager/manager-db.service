@@ -1,0 +1,11 @@
+[Unit]
+Description=TileSim deployment history database
+[Service]
+Type=simple
+WorkingDirectory=%h/tilesim-personal/http-trial/deploy-manager
+ExecStart=%h/tilesim-personal/http-trial/tools/pg/bin/postgres -D db
+Restart=on-failure
+UMask=0077
+KillSignal=SIGINT
+[Install]
+WantedBy=default.target

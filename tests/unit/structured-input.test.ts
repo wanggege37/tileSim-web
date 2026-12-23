@@ -196,7 +196,7 @@ describe("quick-control projection", () => {
         topologyJson: serializeJsonDocument(changed),
         pointer: "/overrides/fabric/scale_up_bandwidth_gbps",
       }),
-    ).toEqual({ supported: true, found: false });
+    ).toEqual({ supported: true, found: false, mixed: true });
   });
 });
 
@@ -687,6 +687,35 @@ describe("mirroring a single knob into the structured documents", () => {
     expect("max_batch_size" in ((JSON.parse(cleared.runtimeJson) as JsonObject).policy as JsonObject)).toBe(false);
     // Untouched keys, including the vendor extension, are still there.
     expect((JSON.parse(cleared.runtimeJson) as JsonObject).x_vendor_extension).toEqual(UNKNOWN_KEYS.x_vendor_extension);
+  });
+
+  it("applies one bulk field to matching links and models, preserving the other network and independent fields", () => {
+    const source = JSON.parse(topologyText());
+    const graph = source.topology;
+    graph.domains.push({ domain_id: "so0", domain_type: "scale_out", module_binding: "so-module", member_devices: [] });
+    graph.links = [
+      { domain_id: "su0", bandwidth_gbps: 750, latency_us: 2 },
+      { domain_id: "so0", bandwidth_gbps: 100, latency_us: 10 },
+    ];
+    const options = {
+      runtimeJson: runtimeText(),
+      topologyJson: JSON.stringify(source),
+      pointer: "/overrides/fabric/scale_up_bandwidth_gbps",
+    };
+    expect(readControlPointer(options)).toMatchObject({ mixed: true, found: false });
+    const result = writeControlPointer({ ...options, value: 600 });
+    const updated = JSON.parse(result.topologyJson).topology;
+    expect(updated.links).toEqual([{ ...graph.links[0], bandwidth_gbps: 600 }, graph.links[1]]);
+    expect(updated.module_bindings[0].override_params).toEqual({ bandwidth_gbps: 600, latency_us: 1 });
+    expect(updated.module_bindings[1]).toEqual(graph.module_bindings[1]);
+    expect(readControlPointer({ ...options, topologyJson: result.topologyJson })).toMatchObject({
+      found: true,
+      value: 600,
+    });
+    const cleared = writeControlPointer({ ...options, topologyJson: result.topologyJson, value: undefined });
+    expect(JSON.parse(cleared.topologyJson).topology.links[0]).toEqual({ domain_id: "su0", latency_us: 2 });
+    const seeded = seedStructuredInput({ ...options, entries: [{ pointer: options.pointer, value: 600 }] });
+    expect(JSON.parse(seeded.topologyJson).topology).toEqual(updated);
   });
 
   it("writes the fabric knob into every binding of the matching module kind", () => {

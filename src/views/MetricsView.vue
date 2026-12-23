@@ -547,10 +547,19 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
                 <strong>{{ request.request_id }}</strong>
               </td>
               <td>
-                {{ requestWait(request, "network_wait_ps")
-                }}<small v-if="isLosslessInteger(request.network_backpressure_ps)">
-                  · backpressure {{ requestWait(request, "network_backpressure_ps") }}</small
-                >
+                <details class="request-wait">
+                  <summary>{{ requestWait(request, "network_wait_ps") }}</summary>
+                  <small>{{ t("集合通信") }} · {{ requestWait(request, "collective_wait_ps") }}</small>
+                  <small>{{ t("非集合通信") }} · {{ requestWait(request, "noncollective_network_wait_ps") }}</small>
+                  <small>{{ t("重叠时间") }} · {{ requestWait(request, "network_wait_overlap_ps") }}</small>
+                  <small v-if="request.network_backpressure_is_alias === true">{{
+                    t("背压与总网络等待为同一指标")
+                  }}</small>
+                  <small v-else-if="isLosslessInteger(request.network_backpressure_ps)">
+                    {{ t("通信反压等待") }} · {{ requestWait(request, "network_backpressure_ps") }}
+                    <template v-if="request.network_backpressure_is_alias !== false"> · {{ t("关系未知") }}</template>
+                  </small>
+                </details>
               </td>
               <td>
                 {{ requestWait(request, "kv_wait_ps")
@@ -883,5 +892,16 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
   align-items: center;
   gap: 6px;
   white-space: nowrap;
+}
+</style>
+
+<style scoped>
+.request-wait summary {
+  cursor: pointer;
+}
+.request-wait small {
+  display: block;
+  white-space: normal;
+  min-width: 12em;
 }
 </style>

@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { AlertCircle, SlidersHorizontal } from "@lucide/vue";
 import {
   BridgeApiError,
   DesignSpaceInputPanel,
   ExperimentCapabilityPanel,
   ExperimentIdentityPanel,
+  WorkloadInputPanel,
   ExperimentInputPanel,
   ExperimentRequestError,
   ExperimentSubmitCard,
@@ -44,6 +45,7 @@ const {
   loadHistory,
   notify,
   fetchRunEvidence,
+  refreshBridgeIfChanged,
   updateExperimentSubmission,
   clearExperimentSubmission,
 } = useDashboard();
@@ -174,26 +176,58 @@ const tracePackageQueryContext = computed(() => {
     manifest,
   };
 });
-const requestPreview = computed(() =>
-  buildExperimentRequestPreview({
-    form,
-    mode: mode.value,
-    surface: surface.value,
-    runtimeJson: runtimeJson.value,
-    topologyJson: topologyJson.value,
-    designSpaceJson: mode.value === "trace_package" ? "" : designSpaceJson.value,
-    tracePackageId: selectedTracePackageId.value,
-    executionInput: executionInput.value,
-    // A JSON-capable surface owns the structured channel from the first
-    // render, so an empty or partial document is rejected by the request
-    // builder instead of silently falling back to scalar overrides. On a
-    // controls-only surface, stale structured text is still passed through so
-    // the builder can fail closed rather than drop it.
-    structuredInput:
-      structuredInput.value &&
-      (surface.value.inputModes.includes("json") || Boolean(runtimeJson.value.trim() || topologyJson.value.trim())),
-  }),
+const workloadMode = ref(false);
+const workloadPreview = ref(null);
+const workloadAvailable = computed(
+  () =>
+    state.capabilities?.workload_intake === true && surface.value.scenarios.some((s) => s.value === "s1_des_example"),
 );
+watch(
+  [
+    workloadMode,
+    backendRevision,
+    () => state.bridge.manifest?.schema_set_revision,
+    () => state.capabilities.workload_intake,
+  ],
+  () => {
+    workloadPreview.value = null;
+    if (!workloadAvailable.value) workloadMode.value = false;
+  },
+);
+const requestPreview = computed(() =>
+  workloadMode.value
+    ? workloadRequest()
+    : buildExperimentRequestPreview({
+        form,
+        mode: mode.value,
+        surface: surface.value,
+        runtimeJson: runtimeJson.value,
+        topologyJson: topologyJson.value,
+        designSpaceJson: mode.value === "trace_package" ? "" : designSpaceJson.value,
+        tracePackageId: selectedTracePackageId.value,
+        executionInput: executionInput.value,
+        // A JSON-capable surface owns the structured channel from the first
+        // render, so an empty or partial document is rejected by the request
+        // builder instead of silently falling back to scalar overrides. On a
+        // controls-only surface, stale structured text is still passed through so
+        // the builder can fail closed rather than drop it.
+        structuredInput:
+          structuredInput.value &&
+          (surface.value.inputModes.includes("json") || Boolean(runtimeJson.value.trim() || topologyJson.value.trim())),
+      }),
+);
+function workloadRequest() {
+  const preview = workloadPreview.value;
+  if (!workloadAvailable.value || !preview) return { request: null, text: "", error: null };
+  const request = {
+    scenario_id: "s1_des_example",
+    run_name: form.run_name.trim(),
+    fidelity_policy: "des",
+    gpu_participation_mode: "gpu_free",
+    workload_intake: { preview_id: preview.preview_id, input_sha256: preview.input_sha256 },
+  };
+  return { request, text: JSON.stringify(request, null, 2), error: null };
+}
 const displayFieldPath = computed(() => {
   const path = fieldPath.value || requestPreview.value.error?.fieldPath || "";
   return path ? resolveExperimentErrorPointer(surface.value, path)?.controlPointer || "" : "";
@@ -214,7 +248,8 @@ const submitBlocker = computed(() => {
   if (!state.bridge.available) return t("本地执行服务未连接");
   if (submissionContractError.value || surface.value.contractError) return t("契约错误，提交已关闭");
   if (!surface.value.canSubmit) return t("请检查后端实验能力");
-  if (inputDraftStale.value) return t("请按当前版本重新载入输入");
+  if (inputDraftStale.value && !workloadMode.value) return t("请按当前版本重新载入输入");
+  if (workloadMode.value) return requestPreview.value.request ? "" : t("请先检查工作负载输入");
   if (pairingPending.value) return t("请确认设备与请求的配对方式");
   if (mode.value === "trace_package" && selectedTracePackage.value?.submission_available !== true)
     return t("请选择可提交的 Trace package");
@@ -276,7 +311,19 @@ async function selectTracePackage(packageId) {
 
 watch(
   surface,
-  (nextSurface) => {
+  (nextSurface, previousSurface) => {
+    if (inputDraftStale.value || nextSurface.contractError) return;
+    if (
+      previousSurface &&
+      (runtimeJson.value || topologyJson.value) &&
+      (!nextSurface.scenarios.some((scenario) => scenario.value === form.scenario_id) ||
+        !nextSurface.inputModes.includes(mode.value))
+    ) {
+      inputDraftStale.value = true;
+      inputDraftStaleRevision.value = state.bridge.manifest?.schema_set_revision || "";
+      invalidateTemplateRequest();
+      return;
+    }
     reconcileExperimentForm(form, nextSurface);
     if (!nextSurface.inputModes.includes(mode.value)) mode.value = nextSurface.inputModes[0] || "controls";
   },
@@ -447,6 +494,7 @@ function scalarsMatchDefaults() {
  * not create a run.
  */
 async function ensureDefaultTemplate() {
+  if (inputDraftStale.value) return;
   if (
     !shouldLoadDefaultTemplate({
       draftRestored: inputDraftRestored,
@@ -466,11 +514,15 @@ async function ensureDefaultTemplate() {
   return requestExperimentTemplate(false);
 }
 
+watch(backendRevision, () => {
+  invalidateTemplateRequest();
+  templateLoadKey = "";
+});
 watch(mode, () => invalidateTemplateRequest());
 watch(
   () => form.scenario_id,
   (next, previous) => {
-    if (next === previous) return;
+    if (next === previous || inputDraftStale.value) return;
     executionInput.value = null;
     executionReady.value = true;
     templateLoadKey = "";
@@ -501,6 +553,13 @@ function resetControls() {
 
 async function loadTemplate() {
   try {
+    if (inputDraftStale.value) {
+      reconcileExperimentForm(form, surface.value);
+      if (!surface.value.inputModes.includes(mode.value)) {
+        mode.value = surface.value.inputModes[0] || "controls";
+        await nextTick();
+      }
+    }
     const result = await requestExperimentTemplate(true);
     if (result.stale || !result.loaded) return;
     notify(t("已加载当前场景模板。"), "positive");
@@ -511,6 +570,10 @@ async function loadTemplate() {
 
 function clearPendingSubmission() {
   clearExperimentSubmission();
+}
+
+function canSubmitCurrentPayload(payloadText) {
+  return !submitBlocker.value && JSON.stringify(requestPreview.value.request) === payloadText;
 }
 
 async function submit() {
@@ -533,6 +596,18 @@ async function submit() {
       created = { run_id: pendingSubmission.runId, run_name: form.run_name.trim() };
       runStatus.value = `${t("正在恢复任务")} · ${created.run_id}`;
     } else {
+      if (state.bridge.connected && state.bridge.manifest) {
+        const version = await refreshBridgeIfChanged();
+        if (controller.signal.aborted || !experimentMounted) return;
+        if (version === "unavailable") {
+          runStatus.value = t("暂时无法核对后端版本，未提交实验，请稍后重试");
+          return;
+        }
+        if (version === "changed" || !canSubmitCurrentPayload(payloadText)) {
+          runStatus.value = t("后端或输入已变化，请确认后重新提交");
+          return;
+        }
+      }
       if (pendingSubmission.payloadText !== payloadText || !pendingSubmission.idempotencyKey) {
         updateExperimentSubmission({
           payloadText,
@@ -546,6 +621,7 @@ async function submit() {
       } catch (error) {
         if (error instanceof BridgeApiError && error.status >= 400 && error.status < 500 && !error.retryable) {
           clearPendingSubmission();
+          if (error.code === "workload_preview_expired") workloadPreview.value = null;
         }
         throw error;
       }
@@ -709,18 +785,32 @@ async function loadBundle(event) {
         <section class="experiment-setup" :aria-label="t('实验配置')">
           <h2 class="experiment-setup-title"><SlidersHorizontal :size="18" />{{ t("实验设置") }}</h2>
           <ExperimentIdentityPanel
+            v-model:workload-mode="workloadMode"
+            :workloads="workloadAvailable"
             :form="form"
             :surface="surface"
             :field-path="displayFieldPath"
             data-help-anchor="experiment-identity"
           />
+          <WorkloadInputPanel
+            v-if="workloadMode && workloadAvailable"
+            v-model="workloadPreview"
+            :backend="backendRevision"
+            :revision="state.bridge.manifest?.schema_set_revision || ''"
+            :locked="submitting"
+          />
           <ExperimentInputPanel
+            v-show="!workloadMode"
             v-model:mode="mode"
             v-model:runtime-json="runtimeJson"
             v-model:topology-json="topologyJson"
             v-model:structured-input="structuredInput"
             v-model:pairing-pending="pairingPending"
             data-help-anchor="experiment-inputs"
+            :preview-request="requestPreview.request"
+            :preview-revision="state.bridge.manifest?.schema_set_revision"
+            :preview-enabled="state.capabilities?.experiment_preview === true"
+            :routed-contention="state.capabilities?.routed_contention === true"
             :form="form"
             :surface="surface"
             :control-groups="surface.controlGroups"
@@ -739,7 +829,7 @@ async function loadBundle(event) {
           />
         </section>
         <TracePackageInputPanel
-          v-if="mode === 'trace_package'"
+          v-if="!workloadMode && mode === 'trace_package'"
           :catalog="tracePackageCatalog"
           :status="tracePackageCatalogStatus"
           :error="tracePackageError"
@@ -751,7 +841,7 @@ async function loadBundle(event) {
           @inspect="inspectSelectedTracePackage"
           @refresh="loadTracePackages(true)"
         />
-        <div class="experiment-options">
+        <div v-show="!workloadMode" class="experiment-options">
           <template v-if="mode !== 'trace_package'">
             <StepReplacementPanel
               :backend-identity="backendRevision"

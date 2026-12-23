@@ -153,11 +153,13 @@ export PATH="/c/Windows/System32:/usr/bin:/bin:$PATH"
 | `pnpm deps:check`      | `node scripts/check-frontend-dependencies.mjs`                                                        |
 | `pnpm dev`             | `node node_modules/vite/bin/vite.js --host 127.0.0.1`                                                 |
 
-Bridge 侧（本机可跑，纯 Python）：
+Bridge 回归使用 Python 3.11 或更高版本。下例从 Web 仓库根目录启动，假设后端源码位于同级 `tileSim`，测试数据写入新的临时目录。
 
 ```bash
-cd bridge && python -m unittest test_server test_assistant_model test_parameter_surface
+(cd bridge && TILESIM_TEST_ROOT="$(cd ../../tileSim && pwd)" TILESIM_WEB_STATE_ROOT="$(mktemp -d)" PYTHONUTF8=1 python -B -m unittest test_server test_hardware test_online_policy test_recovery test_runtime_evidence test_operator_execution test_assistant_model test_claude_code)
 ```
+
+Windows 可用 `py -3.13` 启动相同模块。若 Vitest 中的 PowerShell 脚本因本机策略被拒绝，在允许的环境中可仅对测试进程使用 `RemoteSigned`，无需修改用户或整机策略。
 
 ### 6.2 只跑你动过的那部分（推荐，快得多）
 

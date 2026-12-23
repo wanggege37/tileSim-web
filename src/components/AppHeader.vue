@@ -61,7 +61,7 @@ async function onImport(event) {
             <strong>{{ account.username }}</strong>
             <label>账号 ID<input readonly :value="account.user_id" @focus="$event.target.select()" /></label>
             <p>个人工作区只显示自己的运行。运行管理员可查看全站运行摘要。</p>
-            <a href="/skill">连接或撤销 CLI</a>
+            <a href="/skill">下载 Skill 包</a>
           </div>
         </ModalDialog>
         <ModalDialog

@@ -1,27 +1,17 @@
 {
   "apiVersion": "tilesim.bridge.api.v1",
-  "schemaRevision": "sha256:9b893176ea2a76e2cf5c4303c09e5f740ae924d521567d437ae390906aa047b8",
+  "schemaRevision": "sha256:321ad15abd0648ce2a137cc90227263f63a56ab4a8c2363db7cf59738aae911f",
   "apiPath": "/api",
   "commands": {
-    "auth.login": {
-      "summary": "终端或本地 Agent 发起配对，经网页授权后使用 CLI，最长 10 分钟。",
-      "effect": "write",
-      "generation": "manual",
-      "requirements": [
-        "本地 Agent 使用 --agent，内网 HTTP 试用另加 --http-trial，本机个人版另加 --local-personal。只批准本人发起的任务。令牌仅留进程内存，输入 exit 撤销授权。"
-      ],
+    "site.check": {
+      "summary": "检查站点连通性、工具兼容性和仿真就绪状态，无需个人授权。",
+      "effect": "read",
+      "generation": "default",
       "operations": [
         {
-          "id": "cliSession",
+          "id": "publicAvailability",
           "method": "GET",
-          "path": "/auth/cli/session",
-          "parameters": [],
-          "bodyRequired": false
-        },
-        {
-          "id": "logoutCli",
-          "method": "DELETE",
-          "path": "/auth/cli/session",
+          "path": "/public/availability",
           "parameters": [],
           "bodyRequired": false
         }
@@ -264,8 +254,70 @@
         }
       ]
     },
+    "run.simulate": {
+      "summary": "执行仿真，已绑定设备自动同步到网页账号。默认使用内置推理示例，--input 指定参数，--output 保存回放，--validate-only 仅校验。",
+      "effect": "compute",
+      "generation": "explicit",
+      "requirements": [
+        "结果保留本机历史。绑定后使用签名提交，失败不得回退到匿名执行或自动重试。"
+      ],
+      "operations": [
+        {
+          "id": "directSimulation",
+          "method": "POST",
+          "path": "/public/simulate",
+          "parameters": [
+            {
+              "in": "header",
+              "name": "X-TileSim-Mode",
+              "schema": {
+                "enum": [
+                  "run",
+                  "validate",
+                  "replay"
+                ],
+                "default": "run"
+              }
+            }
+          ],
+          "bodyRequired": true
+        },
+        {
+          "id": "submitSkillSimulation",
+          "method": "POST",
+          "path": "/skill/simulate",
+          "parameters": [],
+          "bodyRequired": true
+        }
+      ]
+    },
+    "run.template": {
+      "summary": "直接读取内置推理或 PD 分离的合成示例，可指定 --scenario-id。",
+      "effect": "read",
+      "generation": "default",
+      "operations": [
+        {
+          "id": "directTemplate",
+          "method": "GET",
+          "path": "/public/simulate",
+          "parameters": [
+            {
+              "in": "header",
+              "name": "X-TileSim-Scenario",
+              "schema": {
+                "enum": [
+                  "s1_des_example",
+                  "pd_disaggregation_example"
+                ]
+              }
+            }
+          ],
+          "bodyRequired": false
+        }
+      ]
+    },
     "run.create": {
-      "summary": "提交一次仿真并返回运行标识。",
+      "summary": "在工作区持久保存一次仿真并返回运行标识。直接仿真用 run simulate。",
       "effect": "write",
       "generation": "explicit",
       "requirements": [
@@ -294,7 +346,7 @@
       ]
     },
     "run.list": {
-      "summary": "查询站点返回的最近运行，可用 --status 筛选后以 --limit 限制条数。",
+      "summary": "查询最近运行，个人站点读取本机历史，可用 --status 筛选后以 --limit 限制条数。",
       "effect": "read",
       "generation": "default",
       "operations": [

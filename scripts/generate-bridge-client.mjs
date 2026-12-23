@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { canonicalBridgeRevision } from "./bridge-schema-revision.mjs";
 import { dirname, resolve } from "node:path";
 import { compile, compileFromFile } from "json-schema-to-typescript";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -54,29 +54,6 @@ function standaloneEsmSource(ajv, validatorIds) {
   );
 }
 
-function canonicalBridgeRevision() {
-  for (const executable of ["python", "python3"]) {
-    try {
-      const value = execFileSync(
-        executable,
-        [
-          "-c",
-          "from pathlib import Path; from contracts.schema_set import compute_schema_set_revision; import sys; print(compute_schema_set_revision(Path(sys.argv[1])))",
-          "contracts",
-        ],
-        {
-          cwd: resolve(root, "bridge"),
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-        },
-      ).trim();
-      if (/^sha256:[0-9a-f]{64}$/u.test(value)) return value;
-    } catch {
-      // Try the platform's alternate Python executable below.
-    }
-  }
-  throw new Error("Unable to compute canonical Bridge schema-set revision. Python is required.");
-}
 const bridgeSchemaSetRevision = canonicalBridgeRevision();
 const compileOptions = {
   bannerComment: "",
@@ -91,10 +68,6 @@ const requestAttributionTypes = await compileFromFile(
   compileOptions,
 );
 const inlineTypeNames = [
-  "CliApprovalRequest",
-  "CliApprovalResponse",
-  "CliSessionResponse",
-  "CliRevocationResponse",
   "LogoutPersonalAccountResponse",
   "HealthResponse",
   "CatalogResponse",
@@ -103,6 +76,11 @@ const inlineTypeNames = [
   "RenameRunRequest",
   "RenameRunResponse",
   "DeleteRunResponse",
+  "WorkloadCatalog",
+  "WorkloadPreviewRequest",
+  "WorkloadPreview",
+  "CancelRunRequest",
+  "ExperimentPreviewResponse",
   "CancelRunResponse",
   "Week7EvidenceMapResponse",
   "Week7CalibrationResponse",

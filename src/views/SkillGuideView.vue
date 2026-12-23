@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { ChevronRight, Download } from "@lucide/vue";
-import { computed, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { cliPairingFlag, httpTrial } from "../stores/auth";
+import { computed, ref } from "vue";
+import { httpTrial } from "../stores/auth";
 import { bridgePaths } from "../contracts/generated/bridge-client";
-import CliApproval from "../components/CliApproval.vue";
 import ModalDialog from "../components/ModalDialog.vue";
 import { useI18n } from "../i18n";
 
@@ -12,22 +10,60 @@ const { t } = useI18n();
 const personalMode = import.meta.env.MODE === "personal";
 const desktopOrigin =
   !personalMode && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? location.origin : "";
+const windowsRuntime =
+  !!document.querySelector('meta[name="tilesim-toolkit"][content="win-x64"]') &&
+  navigator.userAgent.includes("Windows");
 const toolkitUrl = personalMode
-  ? "/api" + bridgePaths.downloadPersonalToolkit()
-  : `${import.meta.env.BASE_URL}downloads/tilesim-toolkit.zip`;
+  ? "/api" + bridgePaths.downloadPersonalToolkit(windowsRuntime ? "win-x64" : undefined)
+  : import.meta.env.BASE_URL +
+    (windowsRuntime ? "downloads/tilesim-toolkit-win-x64.zip" : "downloads/tilesim-toolkit.zip");
 
-const quickStart = [
-  { title: "下载工具包", body: "CLI、Skill、依赖和安装脚本都在一个 ZIP 里。" },
-  { title: "运行安装脚本", body: "Windows 双击 install.cmd，其他系统运行 node install.mjs。" },
-  { title: "直接开口提问", body: "告诉 Agent 想跑什么、改什么、最多跑几次。" },
-];
+const account = window.tilesimAccount;
+const devices = ref<{ device_id: string; agent: string | null; created_at: string }[]>([]);
+const problem = ref(false);
+async function loadDevices() {
+  try {
+    const response = await fetch("/api" + bridgePaths.listSkillDevices(), { cache: "no-store", redirect: "error" });
+    if (!response.ok) throw new Error();
+    devices.value = (await response.json()).devices;
+    problem.value = false;
+  } catch {
+    problem.value = true;
+  }
+}
+async function revokeDevice(id: string) {
+  try {
+    const response = await fetch("/api" + bridgePaths.revokeSkillDevice(id), { method: "DELETE", redirect: "error" });
+    if (!response.ok) throw new Error();
+    await loadDevices();
+  } catch {
+    problem.value = true;
+  }
+}
+const downloading = ref(false);
+const feedback = ref("");
+async function download() {
+  if (downloading.value) return;
+  downloading.value = true;
+  feedback.value = "";
+  try {
+    const { downloadToolkit } = await import("../lib/skill-toolkit");
+    await downloadToolkit(toolkitUrl, personalMode, windowsRuntime);
+    if (personalMode) void loadDevices();
+    feedback.value = t("已生成 tilesim-skill.zip，直接把它发给 Agent 即可。");
+  } catch {
+    feedback.value = t("下载失败，请刷新页面后重试。");
+  } finally {
+    downloading.value = false;
+  }
+}
 
 function sitePrompt(prompt: string) {
   const origin = location.origin;
   if (personalMode) {
     return [
-      t("请用 tilesim-cli 连接 {origin}，发起 Agent 配对。", { origin }),
-      cliPairingFlag && t("配对时加上 {flag}。", { flag: cliPairingFlag }),
+      t("请用 TileSim Skill 连接个人站点 {origin}。", { origin }),
+      httpTrial && t("这是我选择的 HTTP 试用站，仅处理非敏感数据。"),
       prompt,
     ]
       .filter(Boolean)
@@ -149,28 +185,16 @@ const setupSteps: GuideStep[] = [
   {
     id: "install",
     title: "安装 Skill",
-    summary: "下一个 ZIP，CLI 和 Skill 一起装。",
+    summary: "把下载的 ZIP 发给 Agent 即可。",
   },
   {
     id: "connect",
     title: "先看看连不连得上",
-    summary: "先问一句「现在能跑什么」，这一步不会提交实验。",
-    prompt: "帮我看看 TileSim 现在能跑哪些仿真。只查询，先别提交。",
-    details: [
-      [
-        "怎样算连接成功？",
-        "Agent 应该告诉你站点地址、接口和请求格式是否匹配、仿真服务是否就绪，以及当前可用的场景。网页能打开但服务未就绪时，先处理 Agent 报出的后端原因。",
-      ],
-    ],
+    summary: "基础检查只验证连接和仿真状态。",
+    prompt: "检查 TileSim 可用性，只报告连接、版本和仿真就绪状态。",
+    details: [["怎样算连接成功？", "确认站点可达、版本匹配和仿真就绪。旧站点可能只能确认连通性。"]],
   },
 ];
-
-const pairingStep: GuideStep = {
-  id: "pair",
-  title: "CLI 配对与授权",
-  summary: "手动连接终端，或撤销已授予 CLI 和 Agent 的访问权限。",
-};
-if (personalMode) setupSteps.push(pairingStep);
 
 const tasks: GuideStep[] = [
   {
@@ -257,7 +281,7 @@ const followUpSteps: GuideStep[] = [
   {
     id: "evidence",
     title: "找回之前的结果和回放",
-    summary: "有运行 ID 就能查状态、看延迟，还能把回放存下来。",
+    summary: "让 Agent 查看本机最近的仿真结果，或按运行 ID 导出回放。",
     prompt:
       "查看运行 <运行 ID>，只读，不提交新实验。告诉我终态、完成请求数、端到端延迟和网络记录数，注明单位及来源。若有回放，校验文件大小和 SHA-256 后保存为 replay.json。",
     details: [
@@ -316,19 +340,7 @@ const sections: Array<{ title: string; steps: GuideStep[] }> = [
 const activeStep = ref<GuideStep | null>(null);
 const copyFeedback = ref("");
 const example = computed(() => (activeStep.value?.prompt ? sitePrompt(t(activeStep.value.prompt)) : ""));
-const route = personalMode ? useRoute() : undefined;
-const router = personalMode ? useRouter() : undefined;
-
-function openAgentRequest() {
-  if (route && /^#agent=[a-f0-9]{64}$/.test(route.hash)) showStep(pairingStep);
-}
-onMounted(openAgentRequest);
-watch(() => route?.hash, openAgentRequest);
-
 function closeStep() {
-  if (activeStep.value?.id === "pair" && route?.hash.startsWith("#agent=")) {
-    void router?.replace({ hash: "" });
-  }
   activeStep.value = null;
 }
 
@@ -375,30 +387,42 @@ async function copyGeneratedPrompt() {
     <section class="skill-guide__intro">
       <div>
         <h2 id="skill-guide-title">{{ t("一句话，让 Agent 帮你跑 TileSim") }}</h2>
-        <p>{{ t("安装 TileSim Skill 后，常用的 Agent 就能读取运行摘要、对比实验，或在指定次数内探索参数。") }}</p>
+        <p>{{ t("把下载的 ZIP 直接发给你常用的 Agent，说「帮我安装或更新 TileSim Skill」。") }}</p>
         <p class="skill-guide__compatibility">
           {{
             personalMode
-              ? t("打开 Agent 发来的配对链接，核对账号后授权。默认只读，提交实验时需勾选管理权限。")
+              ? t("仿真会自动保存到账号 {name} 的运行记录。每份包限安装一次，30 分钟内有效，请勿转发给他人。", {
+                  name: account?.username ?? "",
+                })
               : t("在运行 TileSim 的电脑上安装，Agent 通过 CLI 直接访问本机工作区。")
           }}
           <span v-if="personalMode && httpTrial">{{ t("内网 HTTP 未加密，请勿提交敏感数据。") }}</span>
         </p>
       </div>
-      <a class="button button--primary" :href="toolkitUrl" download="tilesim-toolkit.zip">
-        <Download :size="17" aria-hidden="true" />{{ t("下载 CLI + Skill 工具包") }}
-      </a>
+      <button
+        type="button"
+        class="button button--primary"
+        :disabled="downloading"
+        :aria-busy="downloading"
+        @click="download"
+      >
+        <Download :size="17" aria-hidden="true" />{{ downloading ? t("正在打包…") : t("下载 Skill 包") }}
+      </button>
     </section>
+    <p v-if="feedback" class="skill-guide__feedback" role="status">{{ feedback }}</p>
 
-    <ol class="skill-guide__quickstart" :aria-label="t('三步开始')">
-      <li v-for="step in quickStart" :key="step.title">
-        <span>
-          <strong>{{ t(step.title) }}</strong>
-          <span>{{ t(step.body) }}</span>
-        </span>
-      </li>
-    </ol>
-
+    <details v-if="personalMode" class="skill-guide__section skill-devices" @toggle="loadDevices">
+      <summary>{{ t("管理已绑定的设备和待安装的包") }}</summary>
+      <p v-if="problem" role="alert">{{ t("操作失败，请刷新后重试。") }}</p>
+      <p v-else-if="!devices.length">{{ t("暂无设备或待安装的包。") }}</p>
+      <div v-for="item in devices" :key="item.device_id">
+        <span
+          >{{ item.agent || t("待安装") }} · {{ new Date(item.created_at).toLocaleString() }} ·
+          {{ item.device_id.slice(0, 8) }}</span
+        >
+        <button class="button" type="button" @click="revokeDevice(item.device_id)">{{ t("撤销") }}</button>
+      </div>
+    </details>
     <section v-for="section in sections" :key="section.title" class="skill-guide__section">
       <h3>{{ t(section.title) }}</h3>
       <ul class="skill-guide__topics">
@@ -416,8 +440,7 @@ async function copyGeneratedPrompt() {
 
     <ModalDialog :open="Boolean(activeStep)" :title="activeStep ? t(activeStep.title) : ''" @close="closeStep">
       <div v-if="activeStep" class="skill-guide__detail">
-        <CliApproval v-if="personalMode && activeStep.id === 'pair'" />
-        <p v-else>{{ t(activeStep.summary) }}</p>
+        <p>{{ t(activeStep.summary) }}</p>
 
         <template v-if="activeStep.id === 'promptBuilder'">
           <section class="skill-guide__builder" aria-labelledby="skill-prompt-title">
@@ -493,47 +516,29 @@ async function copyGeneratedPrompt() {
         </template>
 
         <template v-else-if="activeStep.id === 'install'">
-          <ol class="skill-guide__steps">
-            <li>
-              <strong>{{ t("下载并解压工具包") }}</strong>
-              <p>
-                {{
-                  t(
-                    "ZIP 里有 Skill、全套 CLI、汇报模板和安装脚本。电脑上有 Node.js 20.3 或更新版本就行，CLI 的依赖已经一起打包。",
-                  )
-                }}
-              </p>
-            </li>
-            <li>
-              <strong>{{ t("装到你常用的 Agent") }}</strong>
-              <p>
-                {{
-                  t(
-                    "Windows 双击 install.cmd，其他系统在解压目录运行下方命令。安装器会更新当前用户的同名 Skill。可在「开始使用.txt」中查看单独安装选项。",
-                  )
-                }}
-              </p>
-              <code class="skill-guide__command">node install.mjs</code>
-            </li>
-            <li>
-              <strong>{{ t("开个新对话试一下") }}</strong>
-              <p>{{ sitePrompt(t("帮我看看 TileSim 现在能跑哪些仿真。只查询，先别提交。")) }}</p>
-              <template v-if="desktopOrigin">
-                <p>{{ t("也可以在解压目录直接检查本机连接。") }}</p>
-                <code class="skill-guide__command"
-                  >node tilesim-cli/tools/tilesim-cli/tilesim.mjs --base-url {{ desktopOrigin }} site doctor</code
-                >
-              </template>
-            </li>
-          </ol>
+          <p>{{ t("把下载的 ZIP 直接发给你常用的 Agent，说「帮我安装或更新 TileSim Skill」。") }}</p>
+          <p>{{ t("安装完成后，新建对话说「检查 TileSim 可用性」。") }}</p>
           <details>
-            <summary>{{ t("指定 Skill 安装目录") }}</summary>
-            <p>{{ t("知道它的 Skill 目录时，用下面这条命令安装，把引号里的内容换成实际路径。") }}</p>
-            <code class="skill-guide__command">node install.mjs --skills-dir "&lt;Skill directory&gt;"</code>
+            <summary>{{ t("Agent 无法接收 ZIP 怎么办？") }}</summary>
             <p>
               {{
                 t(
-                  "把整个 tilesim-cli 文件夹放进它的 Skill 目录。也可以保留解压后的文件夹，让 Agent 先读里面的 SKILL.md，再用同目录的 CLI。",
+                  "在本机完整解压，把文件夹路径发给 Agent，请它按照 README.md 安装。Agent 需要能读取本机文件并执行命令。",
+                )
+              }}
+            </p>
+          </details>
+          <details>
+            <summary>{{ t("怎样更新或卸载旧版？") }}</summary>
+            <p>
+              {{
+                t("把新包交给 Agent，安装器会先验证新版，自动移走旧版和重复副本，保留备份。安装失败时会尝试恢复原版。")
+              }}
+            </p>
+            <p>
+              {{
+                t(
+                  "只想卸载时，告诉 Agent「卸载当前工具里的 TileSim Skill，保留备份」。共用目录的工具会一起生效，站点上的实验不受影响。",
                 )
               }}
             </p>
@@ -544,15 +549,13 @@ async function copyGeneratedPrompt() {
           <h3>{{ t("首次连接") }}</h3>
           <p>
             {{
-              personalMode
-                ? t("把下方示例发给 Agent，在两分钟内打开本次任务的配对链接。确认账号，点击只读授权即可查询。")
-                : t("装好后开一个新对话，把下方示例发给本机 Agent。")
+              personalMode ? t("基础检查只验证连接和仿真状态。") : t("装好后开一个新对话，把下方示例发给本机 Agent。")
             }}
           </p>
           <details>
             <summary>{{ t("连不上怎么办？") }}</summary>
             <p v-if="personalMode">
-              {{ t("请确认 Agent 能访问当前站点，并使用本站下载的工具包。若配对链接过期，请让 Agent 重新发起配对。") }}
+              {{ t("确认 Agent 能访问本站，并使用本站下载的工具包。如版本不匹配，请下载新版并让 Agent 更新。") }}
             </p>
             <p v-else>{{ t("在运行 TileSim 的电脑上检查终端中的站点地址，并使用本站下载的工具包。") }}</p>
           </details>
@@ -620,6 +623,13 @@ async function copyGeneratedPrompt() {
 </template>
 
 <style scoped>
+:global(#app.skill-download) {
+  display: block;
+  height: 100vh;
+  overflow: auto;
+  padding: 48px 36px;
+}
+
 .skill-guide {
   max-width: 1120px;
   margin-inline: auto;
@@ -645,36 +655,8 @@ async function copyGeneratedPrompt() {
 .skill-guide__intro .button {
   flex: none;
 }
-
-.skill-guide__quickstart {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin: 18px 28px 0;
-  padding: 0;
-  list-style: none;
-}
-
-.skill-guide__quickstart li {
-  min-width: 0;
-  padding-inline-start: 12px;
-  border-inline-start: 2px solid var(--line-strong);
-}
-
-.skill-guide__quickstart strong,
-.skill-guide__quickstart span span {
-  display: block;
-}
-
-.skill-guide__quickstart strong {
-  margin-bottom: 3px;
-  font-size: 14px;
-}
-
-.skill-guide__quickstart span span {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.45;
+.skill-guide .skill-guide__feedback {
+  margin: 12px 28px 0;
 }
 
 .skill-guide p {
@@ -909,21 +891,6 @@ async function copyGeneratedPrompt() {
   overflow-wrap: anywhere;
 }
 
-.skill-guide__steps {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding-inline-start: 22px;
-}
-
-.skill-guide__command {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 4px 6px;
-  background: var(--surface-muted);
-  overflow-wrap: anywhere;
-}
-
 @media (max-width: 700px) {
   .skill-guide__intro {
     align-items: flex-start;
@@ -934,13 +901,20 @@ async function copyGeneratedPrompt() {
     margin-inline: 12px;
   }
 
-  .skill-guide__quickstart {
-    grid-template-columns: 1fr;
-    margin-inline: 12px;
-  }
-
   .skill-guide__topics {
     grid-template-columns: 1fr;
   }
+}
+</style>
+
+<style scoped>
+.skill-devices summary {
+  cursor: pointer;
+}
+.skill-devices div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
 }
 </style>

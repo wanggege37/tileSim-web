@@ -18,7 +18,11 @@ import TopologyDeviceProperties from "./TopologyDeviceProperties.vue";
 import DeviceInventoryForm from "./DeviceInventoryForm.vue";
 import TopologyLinkProperties from "./TopologyLinkProperties.vue";
 import { topologyIllustration, topologyIllustrationBounds } from "./topology-illustration";
-import { moduleBindingFields, moduleBindingOverrideFields, type SchemaFieldMeta } from "./input-schema-meta";
+import {
+  moduleBindingFields,
+  moduleBindingOverrideFields as overrideFields,
+  type SchemaFieldMeta,
+} from "./input-schema-meta";
 import {
   addModuleBinding,
   moduleBindingNamesOf,
@@ -57,6 +61,7 @@ const props = withDefaults(
     showJson?: boolean;
     showGraph?: boolean;
     showModuleSettings?: boolean;
+    selectedModel?: string;
     topologyNodeTypes?: readonly TopologyNodeType[];
   }>(),
   {
@@ -1170,7 +1175,15 @@ function linkParallelOffset(link: TopologyLink, index: number) {
 const moduleBindings = computed<Record<string, unknown>[]>(
   () => (graph.value?.module_bindings || []) as Record<string, unknown>[],
 );
-const bindingIndexes = computed(() => moduleBindings.value.map((_, index) => index));
+const moduleBindingOverrideFields = overrideFields.filter(
+  (field) => field.kind === "number" || field.kind === "integer",
+);
+const bindingIndexes = computed(() => {
+  const indexes = moduleBindings.value.map((_, index) => index);
+  if (!props.selectedModel) return indexes;
+  const used = new Set((graph.value?.domains || []).map((d) => d.module_binding));
+  return indexes.filter((i) => bindingName(i) === props.selectedModel || !used.has(bindingName(i)));
+});
 const moduleMessage = ref<{ tone: "info" | "warning" | "error"; text: string } | null>(null);
 const MODULE_TEXT_KEYS = ["module_version", "config_profile"] as const;
 const moduleKindValues = computed<readonly string[]>(
@@ -1257,6 +1270,25 @@ function bindingPath(index: number, key: string) {
 }
 function updateModuleOverride(index: number, field: SchemaFieldMeta, event: Event) {
   const raw = eventValue(event);
+  const input = event.target as HTMLInputElement;
+  const numeric = Number(raw);
+  if (
+    input.validity.badInput ||
+    (raw.trim() &&
+      (!Number.isFinite(numeric) ||
+        (field.exclusiveMinimum !== null
+          ? numeric <= field.exclusiveMinimum
+          : numeric < (field.minimum ?? -Infinity)) ||
+        (field.maximum !== null && numeric > field.maximum)))
+  ) {
+    input.value = overrideValue(index, field.key);
+    moduleMessage.value = {
+      tone: "error",
+      text: t("参数超出范围，已恢复原值。允许范围为 {range}。", { range: overrideHint(field) }),
+    };
+    return;
+  }
+  moduleMessage.value = null;
   updateDocument((document) => {
     const binding = (document.module_bindings || [])[index];
     if (!binding) return;
@@ -1265,13 +1297,7 @@ function updateModuleOverride(index: number, field: SchemaFieldMeta, event: Even
         ? (binding.override_params as Record<string, unknown>)
         : {};
     if (!raw.trim()) delete params[field.key];
-    else {
-      const numeric = Number(raw);
-      const below =
-        field.exclusiveMinimum !== null ? numeric <= field.exclusiveMinimum : numeric < (field.minimum ?? -Infinity);
-      if (!Number.isFinite(numeric) || below || (field.maximum !== null && numeric > field.maximum)) return;
-      params[field.key] = numeric;
-    }
+    else params[field.key] = numeric;
     binding.override_params = params;
   });
 }
@@ -1335,6 +1361,8 @@ function updateModuleKind(index: number, event: Event) {
     setModuleBindingKind(document, name, next);
     return { tone: "info", text: t("模型 {name} 的类型已改为 {kind}。", { name, kind: moduleKindLabel(next) }) };
   });
+  if (moduleMessage.value?.tone === "error")
+    (event.target as HTMLSelectElement).value = bindingText(index, "module_kind");
 }
 function updateModuleText(index: number, key: (typeof MODULE_TEXT_KEYS)[number], event: Event) {
   const name = bindingText(index, "module_name");
@@ -1385,7 +1413,7 @@ function dropModule(index: number) {
         ><span>{{ t("计算组") }}</span>
       </div>
     </div>
-    <template v-if="showGraph && parsed.error">
+    <template v-if="(showGraph || !showJson) && parsed.error">
       <p class="topology-editor__error" role="alert">{{ parsed.error }}</p>
       <slot v-if="!hasGraph" name="invalid-document-action" />
     </template>
@@ -1941,12 +1969,14 @@ function dropModule(index: number) {
             <label
               v-for="field in moduleBindingOverrideFields"
               :key="`${index}-${field.key}`"
+              :data-input-path="bindingPath(index, 'override_params/' + field.key)"
               class="topology-module-binding__field"
               ><span
                 >{{ overrideLabel(field) }} <InlineHelp :text="overrideHint(field)" :label="t('查看字段范围')" /></span
               ><input
                 type="number"
                 step="any"
+                :aria-invalid="fieldPath === bindingPath(index, 'override_params/' + field.key)"
                 :list="overrideListId(field)"
                 :value="overrideValue(index, field.key)"
                 :aria-label="`${bindingName(index)} ${overrideLabel(field)}`"

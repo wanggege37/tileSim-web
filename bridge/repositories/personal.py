@@ -12,7 +12,7 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-REVISION = 6
+REVISION = 7
 REMEMBER_SECONDS = 7 * 24 * 60 * 60
 SHORT_SESSION_SECONDS = 8 * 60 * 60
 # One rule for browser reads, live streams, admin checks, CLI delegation and cleanup.
@@ -49,6 +49,7 @@ class PersonalStore:
             if db.execute("SELECT 1 FROM pg_tables WHERE schemaname = current_schema() LIMIT 1").fetchone():
                 raise ValueError("Supply a new empty database schema")
             db.execute(migration.read_text(encoding="utf-8"))
+            db.execute(migration.with_name("007_skill.sql").read_text(encoding="utf-8"))
             db.execute("INSERT INTO tilesim_installation (installation,revision) VALUES (%s,%s)", (installation, REVISION))
             root.mkdir(mode=0o700)
             (root / "runs").mkdir(mode=0o700)
@@ -83,15 +84,20 @@ class PersonalStore:
             row = db.execute("SELECT installation, revision FROM tilesim_installation FOR UPDATE").fetchone()
             if row == (installation, REVISION):
                 return False
-            if row != (installation, 5):
-                raise ValueError("Expected the matching personal installation at revision 5")
-            db.execute("ALTER TABLE tilesim_sessions ADD COLUMN remembered boolean NOT NULL DEFAULT false")
+            if row not in ((installation, 5), (installation, 6)):
+                raise ValueError("Expected the matching personal installation at revision 5 or 6")
             role = db.execute("""
                 SELECT 1 FROM pg_roles WHERE rolname='tilesim_http'
                   AND has_column_privilege(oid, 'tilesim_sessions', 'digest', 'INSERT')
             """).fetchone()
+            if row[1] == 5:
+                db.execute("ALTER TABLE tilesim_sessions ADD COLUMN remembered boolean NOT NULL DEFAULT false")
+                if role:
+                    db.execute("GRANT INSERT (remembered) ON tilesim_sessions TO tilesim_http")
+            folder = Path(__file__).parent
+            db.execute((folder / "migrations/007_skill.sql").read_text(encoding="utf-8"))
             if role:
-                db.execute("GRANT INSERT (remembered) ON tilesim_sessions TO tilesim_http")
+                db.execute((folder / "skill_roles.sql").read_text(encoding="utf-8"))
             db.execute("UPDATE tilesim_installation SET revision=%s", (REVISION,))
             return True
 
@@ -170,18 +176,17 @@ class PersonalStore:
             self.audit(db, user, "login")
             return True
 
-    def session(self, token):
+    def session(self, token, *, touch=True):
         if not token:
             return None
+        columns = """u.user_id,u.username,w.workspace_id,
+                     EXISTS(SELECT 1 FROM tilesim_run_admins a WHERE a.user_id=u.user_id)"""
+        where = f"""WHERE s.digest=%s AND s.user_id=u.user_id AND u.enabled AND {SESSION_VALID}"""
+        tables = "tilesim_users u JOIN tilesim_workspaces w ON w.personal_owner=u.user_id"
+        query = (f"UPDATE tilesim_sessions s SET last_seen=now() FROM {tables} {where} RETURNING {columns}"
+                 if touch else f"SELECT {columns} FROM tilesim_sessions s, {tables} {where}")
         with self.connect() as db:
-            row = db.execute(f"""
-                UPDATE tilesim_sessions s SET last_seen=now()
-                  FROM tilesim_users u JOIN tilesim_workspaces w ON w.personal_owner=u.user_id
-                 WHERE s.digest=%s AND s.user_id=u.user_id AND u.enabled
-                   AND {SESSION_VALID}
-             RETURNING u.user_id,u.username,w.workspace_id,
-                       EXISTS(SELECT 1 FROM tilesim_run_admins a WHERE a.user_id=u.user_id)
-            """, (fingerprint(token),)).fetchone()
+            row = db.execute(query, (fingerprint(token),)).fetchone()
             if row:
                 return {"user_id": str(row[0]), "username": row[1], "workspace_id": str(row[2]),
                         "can_review_runs": row[3]}
@@ -193,51 +198,9 @@ class PersonalStore:
             if row:
                 self.audit(db, row[0], "logout")
 
-    def approve_cli(self, user, session, origin, challenge, scope):
-        with self.connect() as db:
-            db.execute("DELETE FROM tilesim_cli_grants WHERE expires_at <= now()")
-            row = db.execute(f"""
-                INSERT INTO tilesim_cli_grants(session_digest,origin,challenge,scope)
-                SELECT s.digest,%s,%s,%s FROM tilesim_sessions s JOIN tilesim_users u USING(user_id)
-                 WHERE s.digest=%s AND u.user_id=%s AND u.enabled
-                   AND {SESSION_VALID}
-                ON CONFLICT (challenge) DO NOTHING RETURNING grant_id,expires_at
-            """, (origin, challenge, scope, fingerprint(session), user)).fetchone()
-            if row:
-                self.audit(db, user, "cli.approve." + scope, str(row[0]))
-                return {"grant_id": str(row[0]), "scope": scope, "expires_at": row[1].isoformat()}
-
-    def cli_session(self, challenge, origin, grant_id=None, run_id=None):
-        # The browser session is checked, never refreshed, by CLI and stream reads.
-        with self.connect() as db:
-            row = db.execute(f"""
-                SELECT u.user_id,u.username,w.workspace_id,g.grant_id,g.scope,g.expires_at
-                FROM tilesim_cli_grants g JOIN tilesim_sessions s ON s.digest=g.session_digest
-                JOIN tilesim_users u USING(user_id)
-                JOIN tilesim_workspaces w ON w.personal_owner=u.user_id
-                WHERE g.challenge=%s AND g.origin=%s AND u.enabled AND g.expires_at>now()
-                  AND (%s::uuid IS NULL OR g.grant_id=%s)
-                  AND {SESSION_VALID}
-                  AND (%s::text IS NULL OR EXISTS (
-                      SELECT 1 FROM tilesim_runs r WHERE r.owner_id=u.user_id AND r.workspace_id=w.workspace_id
-                        AND r.run_id=%s AND r.deleted_at IS NULL))
-            """, (challenge, origin, grant_id, grant_id, run_id, run_id)).fetchone()
-            if row:
-                return {"user_id": str(row[0]), "username": row[1], "workspace_id": str(row[2]),
-                        "grant_id": str(row[3]), "scope": row[4], "expires_at": row[5].isoformat()}
-
-    def revoke_cli(self, user, grant_id=None):
-        with self.connect() as db:
-            count = db.execute("""
-                DELETE FROM tilesim_cli_grants g USING tilesim_sessions s
-                WHERE g.session_digest=s.digest AND s.user_id=%s
-                  AND (%s::uuid IS NULL OR g.grant_id=%s)
-            """, (user, grant_id, grant_id)).rowcount
-            self.audit(db, user, "cli.logout" if grant_id else "cli.revoke_all", grant_id)
-            return {"revoked": count}
-
     @staticmethod
     def _revoke_account_access(db, user):
+        db.execute("DELETE FROM tilesim_skill_devices WHERE user_id=%s", (user,))
         db.execute("DELETE FROM tilesim_sessions WHERE user_id=%s", (user,))
         db.execute("DELETE FROM tilesim_password_resets WHERE user_id=%s", (user,))
         if db.execute("DELETE FROM tilesim_run_admins WHERE user_id=%s", (user,)).rowcount:

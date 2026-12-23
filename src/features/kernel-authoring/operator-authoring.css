@@ -769,3 +769,35 @@
     border-left: 0;
   }
 }
+
+.step-replacement summary {
+  scroll-margin-block-start: 84px;
+}
+.memory-options {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #64748b0d;
+}
+.memory-options summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.memory-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.memory-options select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px;
+  color: inherit;
+  background: var(--panel);
+  border-radius: 6px;
+}
+.memory-options input[type="checkbox"] {
+  width: auto;
+}

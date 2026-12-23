@@ -14,6 +14,16 @@
  * KV 准入水位, 未设置（省略字段）) are intentionally NOT repeated here.
  */
 export const structuredInputEnglishCatalog: Readonly<Record<string, string>> = {
+  "机内互联 · Scale-up": "Intra-node · Scale-up",
+  "跨机网络 · Scale-out": "Inter-node · Scale-out",
+  "修改下方数值会统一更新同类模型和链路。单条链路可在「拓扑」中调整。": "Changes apply to all models and links of the same type. Edit individual links in Topology.",
+  "高级设置 · 网络模型": "Advanced · Network models",
+  "此处单独设置模型，保留链路上的独立参数。": "Edit model defaults here. Individual link settings are preserved.",
+  "参数超出范围，已恢复原值。允许范围为 {range}。": "Value out of range. Restored the previous value. Allowed range is {range}.",
+  "未找到绑定的网络模型，请选择同类型模型。": "Missing network model. Select a model of the same type.",
+  暂无匹配模型: "No matching model",
+  多种取值: "Mixed values",
+  模型与运行策略: "Model and runtime policy",
   查看说明: "View explanation",
   查看字段范围: "View field range",
   /* Configuration page hierarchy and concise labels. */

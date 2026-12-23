@@ -1,11 +1,11 @@
 # Recovering TileSim runs
 
+For site simulations use `run list` and `run summary` locally. Keep the response if saving fails. Never automatically retry an uncertain simulation. The table below covers desktop recovery.
+
 | What you see                                       | What to do                                                                                                                               |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Unknown endpoint                                   | Confirm the approved HTTPS origin or local desktop port.                                                                                 |
 | TLS failure                                        | Stop and ask the site operator to verify the hostname, certificate chain and trust configuration.                                        |
-| HTTP 401                                           | Have the user pair again in their own terminal and verify the same site and account before resuming.                                     |
-| HTTP 403                                           | Check the scope. Only the user can approve manage access. Admin and Agent APIs remain unavailable.                                       |
 | Bridge is reachable but the request schema differs | Check `site doctor` and use the toolkit from the target deployment before submitting.                                                    |
 | A field fails validation                           | Report the field, supplied value, and allowed type or range. Validate again after correcting it.                                         |
 | HTTP 429                                           | Wait for a free slot, then retry the same request with the same key.                                                                     |

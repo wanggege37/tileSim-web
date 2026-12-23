@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from contracts.validation import RequestValidationError
+from services import workloads
 from services.run_intake import RUN_INTAKE_ISSUE_FIELDS
 from services.operator_execution import consumption_error, source_semantics
 
@@ -61,6 +63,15 @@ def delayed_local_synthetic_command(command: list[str], delay_seconds: float) ->
     return [sys.executable, "-c", wrapper, str(delay_seconds), *command]
 
 
+def _stop_process(process, *, force=False):
+    if getattr(process, "_workload_group", False) is True:
+        os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
+    elif force:
+        process.kill()
+    else:
+        process.terminate()
+
+
 def cancel_run(run_id: str) -> str:
     """Terminate a locally owned TileSim process and report a proven outcome."""
     with _process_handles_lock:
@@ -70,11 +81,11 @@ def cancel_run(run_id: str) -> str:
     try:
         if process.poll() is not None:
             return "already_terminal"
-        process.terminate()
+        _stop_process(process)
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            process.kill()
+            _stop_process(process, force=True)
             process.wait(timeout=5)
         return "confirmed_cancelled" if process.poll() is not None else "unknown"
     except (OSError, subprocess.TimeoutExpired):
@@ -436,7 +447,12 @@ def execute_run(
     exit_code: int | None = None
     stdout = ""
     stderr = ""
+    temporary = None
+    workload = scenario.get("workload")
     try:
+        if workload is not None:
+            temporary = tempfile.TemporaryDirectory(prefix="tilesim-intake-")
+            command = workloads.prepare(Path(temporary.name), run_id, tilesim_root, tilesim_cli, workload)
         # The server wrapper intentionally passes the module-level runner so
         # production gets a cancellable Popen handle.  Keep the historical
         # injection seam intact: when tests or callers replace subprocess.run
@@ -454,14 +470,17 @@ def execute_run(
                 text=False,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                **({"start_new_session": True} if workload is not None else {}),
             )
+            if workload is not None:
+                process._workload_group = True
             with _process_handles_lock:
                 _process_handles[run_id] = process
             try:
                 stdout_bytes, stderr_bytes = process.communicate(timeout=300)
                 completed = subprocess.CompletedProcess(command, process.returncode, stdout_bytes, stderr_bytes)
             except subprocess.TimeoutExpired:
-                process.kill()
+                _stop_process(process, force=True)
                 process.communicate()
                 raise
             finally:
@@ -477,6 +496,11 @@ def execute_run(
                 check=False,
             )
         exit_code = completed.returncode
+        if workload is not None:
+            if exit_code != 0:
+                raise ValueError("Workload execution failed.")
+            primary = workloads.publish(Path(temporary.name), run_id, run_dir, tilesim_cli, workload, report_paths)
+            completed = subprocess.CompletedProcess(command, 0, primary, b"")
         if completed.stderr is not None:
             stderr = completed.stderr.decode("utf-8") if isinstance(completed.stderr, bytes) else completed.stderr
         if completed.stdout is None or completed.stderr is None:
@@ -597,8 +621,10 @@ def execute_run(
             run["finished_at"] = now()
             run["exit_code"] = exit_code
             run["stderr_summary"] = stderr[-4000:]
-            run["error"] = str(error) or type(error).__name__
+            run["error"] = ("Workload execution or evidence validation failed." if workload is not None
+                            else str(error) or type(error).__name__)
             run["failure_code"] = (
+                "workload_intake_failed" if workload is not None else
                 "cli_timeout"
                 if isinstance(error, subprocess.TimeoutExpired)
                 else "cli_output_decode_error"
@@ -626,6 +652,9 @@ def execute_run(
             )
         except OSError:
             pass
+    finally:
+        if temporary is not None:
+            temporary.cleanup()
 
 
 def start_run_execution(

@@ -1,6 +1,6 @@
 # TileSim request examples
 
-Use these as shapes for the current Bridge. Always run `experiment fields` and `experiment validate` against the target site because descriptors and supported ranges can change.
+Use these as shapes for the current Bridge. For direct simulations pass the JSON to `run simulate --input request.json`. Use `--validate-only` for validation without execution. Only persistent workspace submissions use `experiment fields`, `experiment validate` and idempotency keys.
 
 ## Standard run
 
@@ -31,7 +31,7 @@ The example changes runtime policy while keeping the built-in workload and topol
 
 ## Parameter comparison plan
 
-Keep one baseline request and create one variant per allowed value. Give every candidate a distinct idempotency key. Record the request JSON beside its run ID so the result can be reproduced.
+Keep one baseline request and create one variant per allowed value. For persistent submissions give every candidate a distinct idempotency key. Record the request JSON beside its run ID so the result can be reproduced.
 
 | Candidate | One changed field          | Fixed inputs                           | Stop condition     |
 | --------- | -------------------------- | -------------------------------------- | ------------------ |

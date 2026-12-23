@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { WorkloadEvidence } from "../features/run-evidence";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -35,6 +36,7 @@ import { computed, ref } from "vue";
 import { formatNumber, formatPercent } from "../lib/format";
 import { rawArtifactUrl } from "../features/inspect-artifact";
 import { useDashboard } from "../store/dashboard";
+import { backendVersion } from "../lib/run-version";
 import { useI18n } from "../i18n";
 import type { LosslessInteger, SourcedValue } from "../contracts/report-model";
 import {
@@ -181,6 +183,18 @@ const demoSummary = computed(() => {
               <span><Activity :size="15" />{{ t(state.isDemo ? "示例数据 · 未执行" : "当前实验") }}</span>
             </div>
             <h2>{{ experimentTitle }}</h2>
+            <WorkloadEvidence
+              v-if="
+                state.runId && state.artifactManifest?.artifacts?.some((row) => row.artifact_id === 'workload-evidence')
+              "
+              compact
+              :run-id="state.runId"
+              :manifest="state.artifactManifest"
+              :backend="backendVersion(selectedRun)"
+            />
+            <small v-if="state.runId"
+              >{{ t("后端版本") }} · {{ backendVersion(selectedRun).slice(0, 10) || t("版本未知") }}</small
+            >
             <article
               v-if="state.bundle.run?.bottleneck_report"
               class="finding-panel"

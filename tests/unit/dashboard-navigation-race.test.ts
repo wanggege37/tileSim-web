@@ -5,16 +5,17 @@ import { demoBundle } from "../../src/data/demo";
 import type { ApiManifestResponse } from "../../src/contracts/bridge-api";
 
 const evidenceMocks = vi.hoisted(() => ({ fetchRunEvidence: vi.fn() }));
-const bridgeMocks = vi.hoisted(() => ({ fetchBridgeBootstrap: vi.fn() }));
+const bridgeMocks = vi.hoisted(() => ({ fetchBridgeBootstrap: vi.fn(), readBridgeVersion: vi.fn() }));
 
 vi.mock("../../src/features/run-evidence", () => ({
   fetchRunEvidence: evidenceMocks.fetchRunEvidence,
 }));
 vi.mock("../../src/features/bridge-status", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/features/bridge-status")>();
-  return { ...actual, fetchBridgeBootstrap: bridgeMocks.fetchBridgeBootstrap };
+  return { ...actual, ...bridgeMocks };
 });
 
+import { BridgeApiError } from "../../src/lib/api";
 import { useDashboard } from "../../src/store/dashboard";
 import { busyClaimCount } from "../../src/store/dashboard-state";
 
@@ -358,5 +359,95 @@ describe("dashboard navigation concurrency", () => {
     expect(dashboard.state.view).toBe("evidence_lab");
     expect(dashboard.state.runId).toBe("run-preserved");
     expect(JSON.parse(localStorage.getItem("tilesim-web.dashboard-state.v2") || "null").runId).toBe("run-preserved");
+  });
+});
+
+describe("backend release detection", () => {
+  const dashboard = useDashboard();
+  const { state, refreshBridgeIfChanged } = dashboard;
+  beforeEach(async () => {
+    const bundle = bootstrapFixture();
+    bridgeMocks.fetchBridgeBootstrap.mockReset().mockResolvedValue(bundle);
+    bridgeMocks.readBridgeVersion.mockReset().mockResolvedValue(bundle);
+    await dashboard.checkBridge();
+    bridgeMocks.fetchBridgeBootstrap.mockClear();
+    state.runId = "saved-history";
+    state.history.selected = ["saved-history"];
+  });
+
+  it("shares probes and compares objects independent of key order with uint64 values", async () => {
+    const next = bootstrapFixture();
+    state.capabilities.dependencies = { a: 1, b: 18446744073709551615n };
+    next.capabilities.dependencies = { b: 18446744073709551615n, a: 1 };
+    bridgeMocks.readBridgeVersion.mockResolvedValue(next);
+    const first = refreshBridgeIfChanged();
+    expect(refreshBridgeIfChanged()).toBe(first);
+    expect(await first).toBe("unchanged");
+    expect(bridgeMocks.fetchBridgeBootstrap).not.toHaveBeenCalled();
+    expect(bridgeMocks.readBridgeVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes deprecated capabilities in place and does not refresh twice", async () => {
+    const caps = state.capabilities;
+    caps.oldCapability = true;
+    expect(await refreshBridgeIfChanged()).toBe("changed");
+    expect(state.capabilities).toBe(caps);
+    expect(caps).not.toHaveProperty("oldCapability");
+    expect(await refreshBridgeIfChanged()).toBe("unchanged");
+    expect(bridgeMocks.fetchBridgeBootstrap).toHaveBeenCalledTimes(1);
+  });
+
+  it("detects a readiness change even when revisions match", async () => {
+    const next = bootstrapFixture();
+    next.health.execution_ready = false;
+    bridgeMocks.readBridgeVersion.mockResolvedValue(next);
+    bridgeMocks.fetchBridgeBootstrap.mockResolvedValue(next);
+    expect(await refreshBridgeIfChanged()).toBe("changed");
+    expect(state.bridge.available).toBe(false);
+    expect(state.runId).toBe("saved-history");
+  });
+
+  it("discards a late bootstrap if the connection changed", async () => {
+    const next = bootstrapFixture();
+    next.health.source_revision = "late";
+    bridgeMocks.readBridgeVersion.mockResolvedValue(next);
+    const pending = deferred<typeof next>();
+    bridgeMocks.fetchBridgeBootstrap.mockReturnValueOnce(pending.promise);
+    const request = refreshBridgeIfChanged();
+    await vi.waitFor(() => expect(bridgeMocks.fetchBridgeBootstrap).toHaveBeenCalledTimes(1));
+    state.bridge.identity = { ...state.bridge.identity!, source_revision: "newer" };
+    pending.resolve(next);
+    expect(await request).toBe("unavailable");
+    expect(state.bridge.identity.source_revision).toBe("newer");
+  });
+
+  it("backs off after a network error while allowing an immediate explicit retry", async () => {
+    bridgeMocks.readBridgeVersion.mockRejectedValueOnce(new Error("offline"));
+    expect(await refreshBridgeIfChanged()).toBe("unavailable");
+    expect(await refreshBridgeIfChanged({ background: true })).toBe("unavailable");
+    expect(bridgeMocks.readBridgeVersion).toHaveBeenCalledTimes(1);
+    expect(state.bridge.available).toBe(true);
+    expect(await refreshBridgeIfChanged()).toBe("unchanged");
+  });
+
+  it("keeps read access and recovers after an incompatible manifest and a failed reload", async () => {
+    const initial = state.bridge.identity;
+    bridgeMocks.readBridgeVersion.mockRejectedValueOnce(
+      new BridgeApiError("unsupported", { status: 0, code: "unsupported_api_contract" }),
+    );
+    expect(await refreshBridgeIfChanged()).toBe("unavailable");
+    expect(state.bridge.available).toBe(false);
+    const next = bootstrapFixture();
+    next.manifest.schema_set_revision = "sha256:updated";
+    bridgeMocks.readBridgeVersion.mockResolvedValue(next);
+    bridgeMocks.fetchBridgeBootstrap.mockRejectedValueOnce(new Error("timeout")).mockResolvedValue(next);
+    expect(await refreshBridgeIfChanged()).toBe("unavailable");
+    expect(state.bridge.connected).toBe(true);
+    expect(state.bridge.identity).toBe(initial);
+    expect(state.bridge.available).toBe(false);
+    expect(await refreshBridgeIfChanged()).toBe("changed");
+    expect(state.bridge.available).toBe(true);
+    expect(state.history.selected).toEqual(["saved-history"]);
+    expect(state.runId).toBe("saved-history");
   });
 });

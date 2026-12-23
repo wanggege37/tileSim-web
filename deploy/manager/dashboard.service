@@ -1,0 +1,15 @@
+[Unit]
+Description=TileSim private release dashboard
+After=tilesim-manager-db.service
+Requires=tilesim-manager-db.service
+[Service]
+WorkingDirectory=%h/tilesim-personal/http-trial/deploy-manager
+ExecStart=%h/tilesim-personal/http-trial/venv/bin/python -Bu app/dashboard.py
+UMask=0077
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+MemoryMax=512M
+TasksMax=48
+[Install]
+WantedBy=default.target

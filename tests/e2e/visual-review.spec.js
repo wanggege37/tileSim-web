@@ -17,19 +17,21 @@ const routes = [
   "evidence-lab",
 ];
 
-test("offline desktop review preserves demo boundaries across routes and appearances", async ({ page }) => {
-  test.setTimeout(180000);
-  const phase = process.env.TILESIM_VISUAL_PHASE;
-  const output = path.resolve(
-    process.env.TILESIM_VISUAL_DIR || "runtime/visual-review",
-    phase === "before" ? "before" : "after",
-  );
-  if (phase) await mkdir(output, { recursive: true });
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.route(/^https?:\/\/[^/]+\/api(?:\/|$)/, (route) => route.abort("connectionrefused"));
-  await page.goto("/overview", { waitUntil: "networkidle" });
-  for (const width of [1440, 1920, 1100]) {
+for (const width of [1440, 1920, 1100]) {
+  test(`offline desktop review preserves demo boundaries across routes and appearances at ${width}px`, async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const phase = process.env.TILESIM_VISUAL_PHASE;
+    const output = path.resolve(
+      process.env.TILESIM_VISUAL_DIR || "runtime/visual-review",
+      phase === "before" ? "before" : "after",
+    );
+    if (phase) await mkdir(output, { recursive: true });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route(/^https?:\/\/[^/]+\/api(?:\/|$)/, (route) => route.abort("connectionrefused"));
+    await page.goto("/overview", { waitUntil: "networkidle" });
     await page.setViewportSize({ width, height: 900 });
     for (const appearance of ["light", "dark"]) {
       await page.evaluate((mode) => {
@@ -37,7 +39,8 @@ test("offline desktop review preserves demo boundaries across routes and appeara
         localStorage.setItem("tilesim-web.appearance.v1", mode);
       }, appearance);
       for (const route of routes) {
-        await page.goto(`/${route}`, { waitUntil: "networkidle" });
+        await page.goto(`/${route}`, { waitUntil: "commit" });
+        await expect(page.locator('.app-shell[data-app-ready="true"]')).toBeVisible({ timeout: 30000 });
         await expect(page).toHaveURL(new RegExp(`/${route}(?:[?#]|$)`));
         await expect(page.locator(".app-header h1")).toBeVisible();
         await expect(page.locator('.page-emblem[aria-hidden="true"] svg')).toBeVisible();
@@ -62,9 +65,9 @@ test("offline desktop review preserves demo boundaries across routes and appeara
         }
       }
     }
-  }
-  expect(errors).toEqual([]);
-});
+    expect(errors).toEqual([]);
+  });
+}
 
 test("documentation and report import remain keyboard accessible in both languages", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });

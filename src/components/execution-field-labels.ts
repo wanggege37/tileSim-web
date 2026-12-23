@@ -348,6 +348,7 @@ export function statusMessage(value: unknown): string {
 
 /** Identity and provenance fields kept in the submitted document, not offered as manual controls. */
 export const hiddenAuthoringFields = [
+  "memory_preset",
   "schema_version",
   "model_id",
   "model_revision",

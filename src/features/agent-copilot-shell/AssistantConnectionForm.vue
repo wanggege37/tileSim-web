@@ -9,8 +9,17 @@ import {
   type ProviderProtocol,
 } from "../../lib/api/assistant";
 
-const props = defineProps<{ connection: AssistantConnection | null; available: boolean; task?: string }>();
-const emit = defineEmits<{ connect: [connection: AssistantConnection]; disconnect: []; cancel: [] }>();
+const props = defineProps<{
+  connection: AssistantConnection | null;
+  available: boolean;
+  remembered: boolean;
+  task?: string;
+}>();
+const emit = defineEmits<{
+  connect: [connection: AssistantConnection, remember: boolean];
+  disconnect: [];
+  cancel: [];
+}>();
 const protocol = ref<ProviderProtocol | "">(props.connection?.protocol || "");
 const baseUrl = ref(props.connection?.base_url || "");
 const model = ref(props.connection?.model || "");
@@ -21,6 +30,7 @@ const protocolHint = computed(() => {
   return "输入供应商地址";
 });
 const key = ref("");
+const remember = ref(props.remembered);
 const reveal = ref(false);
 const error = ref("");
 const pending = ref(false);
@@ -162,7 +172,7 @@ async function test() {
   }
 }
 function save() {
-  if (valid.value && !pending.value && props.available) emit("connect", settings());
+  if (valid.value && !pending.value && props.available) emit("connect", settings(), remember.value);
 }
 watch(
   () => props.available,
@@ -263,9 +273,11 @@ defineExpose({ focus: () => address.value?.focus() });
         >
       </div>
     </fieldset>
+    <label class="remember"><input v-model="remember" type="checkbox" />在此浏览器记住模型连接</label>
     <p class="privacy">
-      <ShieldCheck :size="16" />密钥仅在当前标签页内存中保留，刷新后需重新输入。模型会收到对话、页面名称、运行
-      ID、选中记录的位置和工具查询结果。
+      <ShieldCheck :size="16" />{{
+        remember ? "密钥加密保存在本机。共用电脑请取消勾选。" : "仅在当前页面使用，应用后清除已保存的配置。"
+      }}模型会收到对话、页面名称、运行 ID、选中记录的位置和工具查询结果。
     </p>
     <small v-if="insecurePage" class="http-hint">当前页面使用 HTTP，传输中可能被篡改。请使用限额临时密钥。</small>
     <p v-if="!available" role="alert">工作区暂不可用，请检查服务连接。</p>
@@ -343,6 +355,16 @@ select {
   padding: 12px;
   font-size: 13px;
   font-weight: 450;
+}
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remember input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--violet);
 }
 input:focus,
 select:focus {

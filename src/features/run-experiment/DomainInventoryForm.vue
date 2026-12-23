@@ -39,9 +39,9 @@ const { t } = useI18n();
  */
 const DOMAIN_LABEL_SOURCE: Record<string, string> = {
   domain_id: "通信域 ID",
-  domain_type: "后端域类型",
+  domain_type: "域类型",
   module_binding: "所用网络模型",
-  member_devices: "后端端点",
+  member_devices: "成员设备",
   default_fidelity: "默认保真度",
   failure_policy: "失败策略",
 };
@@ -183,13 +183,17 @@ function scaleUpMemberIds(document: JsonObject): string[] {
  * across participants. Keep the persisted endpoint list in sync while making
  * that distinction explicit in the editor.
  */
-function syncScaleOutMembership(document: JsonObject): void {
-  const members = scaleUpMemberIds(document);
-  for (const entry of topologyDomainsOf(document) || []) {
-    if (!isJsonObject(entry) || entry.domain_type !== "scale_out") continue;
-    entry.member_devices = [...members];
-  }
+function derivedDomain(document: JsonObject) {
+  const scaleOuts = (topologyDomainsOf(document) || [])
+    .filter(isJsonObject)
+    .filter((domain) => domain.domain_type === "scale_out");
+  const domain = scaleOuts[0];
+  if (scaleOuts.length !== 1 || !Array.isArray(domain.member_devices)) return null;
+  const members = new Set(domain.member_devices);
+  const expected = scaleUpMemberIds(document);
+  return expected.length === members.size && expected.every((id) => members.has(id)) ? domain : null;
 }
+const derived = computed(() => documentValue.value && derivedDomain(documentValue.value));
 
 function ensureScaleOutDomain(document: JsonObject): boolean {
   const domains = topologyDomainsOf(document) || [];
@@ -215,10 +219,7 @@ function ensureScaleOutDomain(document: JsonObject): boolean {
   ) {
     return false;
   }
-  if (domains.some((entry) => isJsonObject(entry) && entry.domain_type === "scale_out")) {
-    syncScaleOutMembership(document);
-    return false;
-  }
+  if (domains.some((entry) => isJsonObject(entry) && entry.domain_type === "scale_out")) return false;
   const binding = moduleBindingNamesOf(document).find((entry) => entry.kind === "scale_out");
   if (!binding) return false;
   addDomain(document, {
@@ -226,7 +227,8 @@ function ensureScaleOutDomain(document: JsonObject): boolean {
     domain_type: "scale_out",
     module_binding: binding.name,
   });
-  syncScaleOutMembership(document);
+  const created = domains[domains.length - 1];
+  if (isJsonObject(created)) created.member_devices = [...memberIds];
   return true;
 }
 
@@ -246,7 +248,7 @@ function moduleKindOf(name: string): string {
 /** A domain bound to a module of the other kind is schema-valid but misleading. */
 function bindingMismatch(index: number): boolean {
   const kind = moduleKindOf(domainModule(index));
-  return Boolean(kind) && kind !== domainType(index);
+  return !kind || kind !== domainType(index);
 }
 
 function cellPath(index: number, key: string): string {
@@ -311,6 +313,7 @@ function updateName(index: number, event: Event) {
   const current = domainId(index);
   if (next === current) return;
   if (!next) {
+    (event.target as HTMLInputElement).value = current;
     localError.value = t("域名不能为空。");
     return;
   }
@@ -325,6 +328,7 @@ function updateName(index: number, event: Event) {
       message: t("已把域 {from} 改名为 {to}，并同步更新了 links 里的 domain_id。", { from: current, to: next }),
     });
   } catch (error) {
+    (event.target as HTMLInputElement).value = current;
     reportError(error);
   }
 }
@@ -336,6 +340,7 @@ function updateType(index: number, event: Event) {
   const bound = domainModule(index);
   const matchingBinding = moduleOptions.value.find((entry) => entry.kind === next);
   if (!matchingBinding) {
+    (event.target as HTMLSelectElement).value = domainType(index);
     reportError(
       new StructuredInputError(
         t("当前没有可用于 {type} 的网络模型。请先在「模块绑定参数」中声明匹配的 module_binding。", {
@@ -416,12 +421,14 @@ function updateOptionalEnum(index: number, key: "default_fidelity" | "failure_po
 function toggleMember(index: number, device: string, event: Event) {
   const include = Boolean((event.target as HTMLInputElement | null)?.checked);
   try {
-    const updated = patchJsonDocument(props.modelValue, "Fabric topology", (draft) =>
-      (() => {
-        setDomainMember(draft, domainId(index), device, include);
-        if (domainType(index) === "scale_up") ensureScaleOutDomain(draft);
-      })(),
-    );
+    const updated = patchJsonDocument(props.modelValue, "Fabric topology", (draft) => {
+      const auto = derivedDomain(draft);
+      setDomainMember(draft, domainId(index), device, include);
+      if (domainType(index) === "scale_up") {
+        if (auto) auto.member_devices = scaleUpMemberIds(draft);
+        else ensureScaleOutDomain(draft);
+      }
+    });
     emit("update:modelValue", updated);
     localError.value = "";
   } catch (error) {
@@ -435,11 +442,9 @@ function dropDomain(index: number) {
   const references = domainReferences(documentValue.value, target);
   try {
     const updated = patchJsonDocument(props.modelValue, "Fabric topology", (draft) => {
-      (() => {
-        const wasScaleUp = domainType(index) === "scale_up";
-        removeDomain(draft, target);
-        if (wasScaleUp) syncScaleOutMembership(draft);
-      })();
+      const auto = derivedDomain(draft);
+      removeDomain(draft, target);
+      if (domainType(index) === "scale_up" && auto) auto.member_devices = scaleUpMemberIds(draft);
     });
     emit("update:modelValue", updated);
     localError.value = "";
@@ -490,10 +495,10 @@ function dropDomain(index: number) {
 
     <ul v-else class="domain-inventory__rows">
       <li v-for="index in rowIndexes" :key="`domain-row-${index}`" class="domain-inventory-row">
-        <span class="domain-inventory-row__index">{{ index + 1 }}</span>
-        <p v-if="domainType(index) === 'scale_out'" class="domain-inventory-row__scope">
-          {{ t("这是组间通信域：它汇总跨计算组的 endpoint。成员重叠是后端端点语义，不代表这些卡属于两个计算组。") }}
-        </p>
+        <div class="domain-inventory-row__type">
+          <strong>{{ domainTypeLabel(domainType(index)) }}</strong>
+          <span :title="domainModule(index)">{{ domainModule(index) }}</span>
+        </div>
         <label :data-input-path="cellPath(index, 'domain_id')" title="domain_id">
           <span>{{ domainLabel("domain_id") }}</span>
           <input
@@ -505,61 +510,68 @@ function dropDomain(index: number) {
             @change="updateName(index, $event)"
           />
         </label>
-        <details class="domain-inventory-row__advanced">
-          <summary>{{ t("后端绑定与运行策略") }} · {{ domainTypeLabel(domainType(index)) }}</summary>
-          <label :data-input-path="cellPath(index, 'domain_type')" title="domain_type">
-            <span>{{ domainLabel("domain_type") }}</span>
-            <select
-              :value="domainType(index)"
-              :aria-label="`${domainLabel('domain_type')} ${index + 1}`"
-              @change="updateType(index, $event)"
-            >
-              <option v-for="value in domainTypeValues" :key="`type-${value}`" :value="value">
-                {{ domainTypeLabel(value) }}
-              </option>
-            </select>
-          </label>
-          <label :data-input-path="cellPath(index, 'module_binding')" title="module_binding">
-            <span>{{ domainLabel("module_binding") }}</span>
-            <select
-              :value="domainModule(index)"
-              :aria-label="`${domainLabel('module_binding')} ${index + 1}`"
-              @change="updateModule(index, $event)"
-            >
-              <option v-for="option in moduleOptions" :key="`module-${option.name}`" :value="option.name">
-                {{ option.name }}
-              </option>
-              <option
-                v-if="!moduleOptions.some((entry) => entry.name === domainModule(index))"
-                :value="domainModule(index)"
+        <details
+          class="domain-inventory-row__advanced"
+          :open="bindingMismatch(index) || fieldPath.startsWith(cellPath(index, ''))"
+        >
+          <summary>{{ t("模型与运行策略") }}</summary>
+          <div class="domain-settings-grid">
+            <label :data-input-path="cellPath(index, 'domain_type')" title="domain_type">
+              <span>{{ domainLabel("domain_type") }}</span>
+              <select
+                :value="domainType(index)"
+                :aria-label="`${domainLabel('domain_type')} ${index + 1}`"
+                @change="updateType(index, $event)"
               >
-                {{ domainModule(index) }}
-              </option>
-            </select>
-          </label>
-          <label
-            v-for="key in ['default_fidelity', 'failure_policy'] as const"
-            :key="`${index}-${key}`"
-            :data-input-path="cellPath(index, key)"
-            :title="key"
-          >
-            <span>{{ domainLabel(key) }}</span>
-            <select
-              :value="domainEnumValue(index, key)"
-              :aria-label="`${domainLabel(key)} ${index + 1}`"
-              :aria-invalid="fieldPath === cellPath(index, key)"
-              @change="updateOptionalEnum(index, key, $event)"
+                <option v-for="value in domainTypeValues" :key="`type-${value}`" :value="value">
+                  {{ domainTypeLabel(value) }}
+                </option>
+              </select>
+            </label>
+            <label :data-input-path="cellPath(index, 'module_binding')" title="module_binding">
+              <span>{{ domainLabel("module_binding") }}</span>
+              <select
+                :value="domainModule(index)"
+                :aria-label="`${domainLabel('module_binding')} ${index + 1}`"
+                @change="updateModule(index, $event)"
+              >
+                <option
+                  v-for="option in moduleOptions.filter((item) => item.kind === domainType(index))"
+                  :key="`module-${option.name}`"
+                  :value="option.name"
+                >
+                  {{ option.name }}
+                </option>
+                <option v-if="bindingMismatch(index)" :value="domainModule(index)">
+                  {{ domainModule(index) }}
+                </option>
+              </select>
+            </label>
+            <label
+              v-for="key in ['default_fidelity', 'failure_policy'] as const"
+              :key="`${index}-${key}`"
+              :data-input-path="cellPath(index, key)"
+              :title="key"
             >
-              <option value="">{{ t("未设置（省略字段）") }}</option>
-              <option v-for="value in domainEnumValues[key]" :key="`${key}-${value}`" :value="value">
-                {{ domainEnumLabel(value) }}
-              </option>
-            </select>
-          </label>
+              <span>{{ domainLabel(key) }}</span>
+              <select
+                :value="domainEnumValue(index, key)"
+                :aria-label="`${domainLabel(key)} ${index + 1}`"
+                :aria-invalid="fieldPath === cellPath(index, key)"
+                @change="updateOptionalEnum(index, key, $event)"
+              >
+                <option value="">{{ t("未设置（省略字段）") }}</option>
+                <option v-for="value in domainEnumValues[key]" :key="`${key}-${value}`" :value="value">
+                  {{ domainEnumLabel(value) }}
+                </option>
+              </select>
+            </label>
+          </div>
         </details>
         <fieldset
-          v-if="domainType(index) === 'scale_up'"
+          v-if="rowAt(index) !== derived"
           class="domain-inventory-row__members"
+          :data-input-path="cellPath(index, 'member_devices')"
           :aria-label="`${domainLabel('member_devices')} ${index + 1}`"
         >
           <legend>
@@ -594,13 +606,16 @@ function dropDomain(index: number) {
         </div>
         <button
           type="button"
-          class="icon-button"
+          class="icon-button domain-remove"
           :aria-label="t('删除域 {domain}', { domain: domainId(index) })"
           @click="dropDomain(index)"
         >
           <Trash2 :size="14" />
         </button>
-        <p v-if="bindingMismatch(index)" class="structured-note structured-note--warning">
+        <p v-if="!moduleKindOf(domainModule(index))" class="structured-note structured-note--warning">
+          {{ t("未找到绑定的网络模型，请选择同类型模型。") }}
+        </p>
+        <p v-else-if="bindingMismatch(index)" class="structured-note structured-note--warning">
           {{
             t("这个域是 {type}，但绑定的模型 {module} 属于 {kind}，两边对不上，请核对「模块绑定参数」。", {
               type: domainTypeLabel(domainType(index)),

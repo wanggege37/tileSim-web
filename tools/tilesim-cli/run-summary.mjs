@@ -61,6 +61,7 @@ export async function runSummary(runId, { getRun, getManifest, readArtifact }) {
     run_id: runId,
     run_name: run.run_name,
     scenario_id: run.scenario_id,
+    backend_revision: run.backend_identity?.backend_revision ?? run.backend_identity?.source_revision ?? null,
     status: run.status,
     failure_code: run.failure_code,
     fidelity_policy: run.fidelity_policy,

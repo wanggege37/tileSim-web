@@ -14,6 +14,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "../../i18n";
 import InlineHelp from "../../components/InlineHelp.vue";
 import SelectMenu from "../../components/SelectMenu.vue";
+import FabricControls from "./FabricControls.vue";
 import DomainInventoryForm from "./DomainInventoryForm.vue";
 import RequestTableForm from "./RequestTableForm.vue";
 import RuntimeEngineForm from "./RuntimeEngineForm.vue";
@@ -40,6 +41,10 @@ const pairingPending = defineModel("pairingPending", { type: Boolean, default: f
 /** The structured editors are the primary input surface and stay open by default. */
 const structuredInput = defineModel("structuredInput", { type: Boolean, default: true });
 const props = defineProps({
+  previewRequest: Object,
+  previewRevision: String,
+  routedContention: Boolean,
+  previewEnabled: Boolean,
   surface: { type: Object, required: true },
   controlGroups: { type: Array, required: true },
   fieldPath: { type: String, default: "" },
@@ -84,6 +89,7 @@ const moduleCopy = {
   },
 };
 const activeModule = ref("runtime");
+const selectedModel = ref("");
 const structuredInputAvailable = computed(
   () => props.surface.contractStatus !== "contract_error" && props.surface.inputModes.includes("json"),
 );
@@ -91,7 +97,30 @@ const structuredInputVisible = computed(() => structuredInput.value && structure
 const activeControlGroups = computed(() => {
   const subsystems = moduleSubsystem[activeModule.value];
   const normalized = Array.isArray(subsystems) ? subsystems : subsystems ? [subsystems] : [];
-  return props.controlGroups.filter((group) => normalized.includes(group.subsystem));
+  const groups = props.controlGroups.filter((group) => normalized.includes(group.subsystem));
+  if (activeModule.value !== "fabric") return groups;
+  return groups.flatMap((group) => {
+    const byKind = new Map();
+    for (const field of group.fields) {
+      const kind = field.requestJsonPointer.match(/^\/overrides\/fabric\/(scale_up|scale_out)_/)?.[1] || "other";
+      if (!byKind.has(kind)) byKind.set(kind, []);
+      const projection = structuredInputVisible.value
+        ? readControlPointer({ runtimeJson: "", topologyJson: topologyJson.value, pointer: field.requestJsonPointer })
+        : null;
+      byKind.get(kind).push({
+        ...field,
+        mixed: projection?.mixed,
+        missingModel: kind !== "other" && projection && !projection.supported,
+      });
+    }
+    return [...byKind].map(([kind, fields]) => ({
+      ...group,
+      kind,
+      fields,
+      title:
+        kind === "scale_up" ? t("机内互联 · Scale-up") : kind === "scale_out" ? t("跨机网络 · Scale-out") : group.title,
+    }));
+  });
 });
 const moduleCards = computed(() =>
   moduleOrder.map((id) => {
@@ -124,6 +153,7 @@ function fieldPathBelongsToModule(path, module) {
   }
   if (module === "runtime") return path.startsWith("/custom_inputs/runtime_trace/policy") || path.includes("/engine_");
   if (module === "requests") return path.startsWith("/custom_inputs/runtime_trace/requests");
+  if (/^\/custom_inputs\/topology\/topology\/(domains|module_bindings)(\/|$)/.test(path)) return module === "fabric";
   if (module === "topology") return path.startsWith("/custom_inputs/topology");
   return false;
 }
@@ -383,7 +413,7 @@ watch(
         topologyJson: topologyJson.value,
         pointer: field.requestJsonPointer,
       });
-      if (!result.supported) continue;
+      if (!result.supported && !field.requestJsonPointer.startsWith("/overrides/fabric/")) continue;
       const value = result.found ? result.value : undefined;
       if (next[field.fieldId] !== value) changed = true;
       next[field.fieldId] = value;
@@ -496,8 +526,11 @@ function setExperimentModel(event) {
         </div>
       </div>
       <p v-if="props.draftStale" class="structured-note structured-note--warning" role="alert">
-        {{ t("当前 schema revision 已变化，旧输入草稿未迁移；请重新加载模板或粘贴与当前 revision 匹配的 JSON。") }}
+        {{ t("后端输入要求已变化，已保留草稿。请先保存需要的内容，再加载当前模板或导入匹配的输入包。") }}
         <code v-if="props.draftStaleRevision">{{ props.draftStaleRevision }}</code>
+        <button type="button" class="button button--secondary" @click="$emit('load-template')">
+          {{ t("加载场景模板") }}
+        </button>
       </p>
 
       <Transition name="input-mode" @leave="(_, done) => done()">
@@ -578,15 +611,32 @@ function setExperimentModel(event) {
               role="tabpanel"
               :aria-label="t(moduleCopy[activeModule].label)"
             >
-              <div v-if="activeControlGroups.length" class="control-sections">
-                <section v-for="group in activeControlGroups" :key="group.subsystem" class="schema-control-group">
+              <p
+                v-if="
+                  activeModule === 'fabric' && activeControlGroups.length && structuredInputVisible && !previewEnabled
+                "
+                class="fabric-scope"
+              >
+                {{ t("修改下方数值会统一更新同类模型和链路。单条链路可在「拓扑」中调整。") }}
+              </p>
+              <div
+                v-if="
+                  activeControlGroups.length && !(activeModule === 'fabric' && structuredInputVisible && previewEnabled)
+                "
+                class="control-sections"
+              >
+                <section
+                  v-for="group in activeControlGroups"
+                  :key="group.kind || group.subsystem"
+                  class="schema-control-group"
+                >
                   <header>
                     <Cpu v-if="group.subsystem === 'S1'" :size="17" />
                     <Database v-else-if="group.subsystem === 'S0'" :size="17" />
                     <Network v-else :size="17" />
                     <div>
                       <strong>{{ group.title }}</strong>
-                      <InlineHelp v-if="!props.compact" :text="t(group.detail)" />
+                      <InlineHelp v-if="!props.compact && !group.kind" :text="t(group.detail)" />
                     </div>
                     <button v-if="group.subsystem === 'S1'" class="text-button" @click="$emit('reset-controls')">
                       <RotateCcw :size="14" />{{ t("清除可选参数") }}
@@ -602,14 +652,22 @@ function setExperimentModel(event) {
                       :data-field-path="field.requestJsonPointer"
                     >
                       <span
-                        >{{ t(field.label)
-                        }}<small v-if="field.unit && field.unit !== 'dimensionless'">{{ field.unit }}</small></span
+                        >{{
+                          group.kind && field.requestJsonPointer.endsWith("_bandwidth_gbps")
+                            ? t("带宽")
+                            : group.kind && field.requestJsonPointer.endsWith("_latency_us")
+                              ? t("延迟")
+                              : t(field.label)
+                        }}<small v-if="field.unit && field.unit !== 'dimensionless'">{{
+                          group.kind && field.unit === "us" ? "µs" : field.unit
+                        }}</small></span
                       >
                       <select
                         v-if="field.kind === 'select'"
                         v-model="form.parameterValues[field.fieldId]"
                         :disabled="
                           !field.available ||
+                          field.missingModel ||
                           (structuredInput &&
                             engineMode !== 'generic' &&
                             field.fieldId === 's1.runtime.batch_scheduler')
@@ -625,9 +683,11 @@ function setExperimentModel(event) {
                         v-else
                         v-model.number="form.parameterValues[field.fieldId]"
                         type="number"
+                        :aria-label="group.kind ? t(field.label) : undefined"
                         :list="numericListId(field)"
                         :disabled="
                           !field.available ||
+                          field.missingModel ||
                           (structuredInput &&
                             engineMode !== 'generic' &&
                             field.fieldId === 's1.runtime.batch_scheduler')
@@ -635,7 +695,15 @@ function setExperimentModel(event) {
                         :min="field.minimum"
                         :max="field.maximum"
                         :step="field.step"
-                        :placeholder="field.explicitDefaultAvailable ? undefined : t('未设置（省略字段）')"
+                        :placeholder="
+                          field.missingModel
+                            ? t('暂无匹配模型')
+                            : field.mixed
+                              ? t('多种取值')
+                              : field.explicitDefaultAvailable
+                                ? undefined
+                                : t('未设置（省略字段）')
+                        "
                         :aria-invalid="fieldPath === field.requestJsonPointer"
                       />
                       <datalist v-if="field.kind !== 'select' && numericListId(field)" :id="numericListId(field)">
@@ -700,14 +768,43 @@ function setExperimentModel(event) {
                 </template>
                 <template v-else-if="activeModule === 'fabric'">
                   <DomainInventoryForm v-model="topologyJson" :field-path="fieldPath" @notice="onBlockNotice" />
-                  <TopologyGraphEditor
+                  <FabricControls
+                    v-if="previewEnabled"
                     v-model="topologyJson"
+                    :request="previewRequest"
+                    :revision="previewRevision"
+                    :enabled="routedContention"
                     :field-path="fieldPath"
-                    :show-graph="false"
-                    :show-module-settings="true"
-                    :topology-node-types="props.topologyNodeTypes"
-                    @notice="onBlockNotice"
+                    @select-model="selectedModel = $event"
                   />
+                  <details
+                    class="fabric-models"
+                    :open="fieldPath.startsWith('/custom_inputs/topology/topology/module_bindings')"
+                  >
+                    <summary>{{ t("高级设置 · 网络模型") }}</summary>
+                    <p class="structured-note">{{ t("此处单独设置模型，保留链路上的独立参数。") }}</p>
+                    <TopologyGraphEditor
+                      v-model="topologyJson"
+                      :field-path="fieldPath"
+                      :show-graph="false"
+                      :show-json="false"
+                      :show-module-settings="true"
+                      :selected-model="previewEnabled ? selectedModel : undefined"
+                      :topology-node-types="props.topologyNodeTypes"
+                      @notice="onBlockNotice"
+                    >
+                      <template #invalid-document-action>
+                        <button
+                          type="button"
+                          class="button button--secondary"
+                          :disabled="!canRecoverTopology"
+                          @click="openTopologyJson"
+                        >
+                          {{ t("编辑拓扑 JSON") }}
+                        </button>
+                      </template>
+                    </TopologyGraphEditor>
+                  </details>
                 </template>
               </div>
               <p v-else class="structured-note structured-note--warning" role="alert">

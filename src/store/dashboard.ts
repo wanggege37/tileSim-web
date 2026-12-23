@@ -1,10 +1,21 @@
 import { parseJsonLossless } from "../contracts/lossless-json";
-import type { ApiManifestResponse, CapabilitiesResponse, CatalogResponse, HealthResponse } from "../contracts/bridge-api";
+import type {
+  ApiManifestResponse,
+  CapabilitiesResponse,
+  CatalogResponse,
+  HealthResponse,
+} from "../contracts/bridge-api";
 import { bundleReports } from "../lib/reports";
 import type { ApplyBundleOptions } from "../entities/dashboard/types";
 import { t } from "../i18n";
 import { isWorkspaceView, navItems } from "../entities/navigation/model";
-import { buildBridgeStatusPresentation, fetchBridgeBootstrap } from "../features/bridge-status";
+import {
+  buildBridgeStatusPresentation,
+  fetchBridgeBootstrap,
+  readBridgeVersion,
+  bridgeVersionKey,
+} from "../features/bridge-status";
+import { BridgeApiError } from "../lib/api";
 import { persistDashboardSelection as persist, restoreDashboardSelection } from "./dashboard-persistence";
 import { createDashboardRunCoordinator } from "./dashboard-runs";
 import {
@@ -28,6 +39,11 @@ let navigateDashboard: ((view: string, runId: string | null, replace?: boolean) 
 // Keep one in-flight bootstrap promise so concurrent shell consumers share the
 // same manifest and schema context instead of taking the legacy API path.
 let bridgeCheckPromise: Promise<boolean> | null = null;
+type ProbeResult = "unchanged" | "changed" | "unavailable";
+let nextProbe = 0;
+let probeFailures = 0;
+let refreshBlocked = false;
+let bridgeIdentityProbePromise: Promise<ProbeResult> | null = null;
 
 export function configureDashboardNavigation(
   navigate: (view: string, runId: string | null, replace?: boolean) => void,
@@ -59,8 +75,27 @@ function applyConnection(value: {
   state.bridge.connected = true;
   const legacyApi = value.manifest.legacy_unversioned === true;
   Object.assign(state.bridge, buildBridgeStatusPresentation(value.health, legacyApi));
-  Object.assign(state.catalog, value.catalog);
-  Object.assign(state.capabilities, value.capabilities);
+  replaceSnapshot(state.catalog, { ...value.catalog, model_ids: value.catalog.model_ids ?? [] });
+  replaceSnapshot(state.capabilities, value.capabilities);
+}
+
+function replaceSnapshot(target: Record<string, unknown>, snapshot: object) {
+  for (const key of Object.keys(target)) if (!Object.hasOwn(snapshot, key)) delete target[key];
+  Object.assign(target, snapshot);
+}
+
+function applyBootstrap(bundle: Awaited<ReturnType<typeof fetchBridgeBootstrap>>) {
+  refreshBlocked = false;
+  probeFailures = nextProbe = 0;
+  applyConnection(bundle);
+  state.bridge.orchestrationCapability = bundle.orchestrationCapability;
+  state.bridge.orchestrationCapabilityError = bundle.orchestrationCapabilityError;
+  state.experiment.descriptor = bundle.experimentDescriptor;
+  state.experiment.status = bundle.experimentDescriptorStatus;
+  state.experiment.error = bundle.experimentDescriptorError;
+  state.evidenceAgent.descriptor = bundle.evidenceAgentDescriptor;
+  state.evidenceAgent.status = bundle.evidenceAgentDescriptorStatus;
+  state.evidenceAgent.error = bundle.evidenceAgentDescriptorError;
 }
 
 function checkBridge({ refresh = true } = {}): Promise<boolean> {
@@ -78,15 +113,7 @@ function checkBridge({ refresh = true } = {}): Promise<boolean> {
           state.bridge.checking = false;
         },
       });
-      applyConnection(bundle);
-      state.bridge.orchestrationCapability = bundle.orchestrationCapability;
-      state.bridge.orchestrationCapabilityError = bundle.orchestrationCapabilityError;
-      state.experiment.descriptor = bundle.experimentDescriptor;
-      state.experiment.status = bundle.experimentDescriptorStatus;
-      state.experiment.error = bundle.experimentDescriptorError;
-      state.evidenceAgent.descriptor = bundle.evidenceAgentDescriptor;
-      state.evidenceAgent.status = bundle.evidenceAgentDescriptorStatus;
-      state.evidenceAgent.error = bundle.evidenceAgentDescriptorError;
+      applyBootstrap(bundle);
     } catch {
       if (connectionPublished) return state.bridge.connected;
       // Keep the public state intentionally terse; callers only need the
@@ -138,6 +165,64 @@ async function ensureBridgeReady(): Promise<boolean> {
   if (state.bridge.checking || bridgeCheckPromise) return checkBridge({ refresh: false });
   if (state.bridge.connected && state.bridge.manifest) return true;
   return checkBridge({ refresh: false });
+}
+
+function refreshBridgeIfChanged({ background = false } = {}): Promise<ProbeResult> {
+  if (bridgeIdentityProbePromise) return bridgeIdentityProbePromise;
+  if (!state.bridge.connected || state.bridge.checking || bridgeCheckPromise || !state.bridge.manifest)
+    return Promise.resolve("unavailable");
+  if (background && Date.now() < nextProbe) return Promise.resolve("unavailable");
+
+  const { identity, manifest } = state.bridge;
+  const stale = () =>
+    !state.bridge.connected ||
+    !!bridgeCheckPromise ||
+    state.bridge.identity !== identity ||
+    state.bridge.manifest !== manifest;
+  const previous = bridgeVersionKey(identity, manifest.schema_set_revision, state.capabilities);
+  const operation = (async (): Promise<ProbeResult> => {
+    let changed = false;
+    try {
+      const version = await readBridgeVersion();
+      if (stale()) return "unavailable";
+      const candidate = bridgeVersionKey(version.health, version.manifest.schema_set_revision, version.capabilities);
+      changed = previous !== candidate;
+      if (!changed && !refreshBlocked) {
+        probeFailures = nextProbe = 0;
+        return "unchanged";
+      }
+      // Do not publish a partial connection while descriptor checks are pending.
+      const bundle = await fetchBridgeBootstrap({ refresh: true });
+      if (stale()) return "unavailable";
+      if (
+        candidate !== bridgeVersionKey(bundle.health, bundle.manifest.schema_set_revision, bundle.capabilities) ||
+        bundle.experimentDescriptorStatus === "contract_error"
+      )
+        throw new Error("inconsistent_bootstrap");
+      applyBootstrap(bundle);
+      session.notify(t("后端或接口版本已更新，能力信息已重新读取"), "positive");
+      return "changed";
+    } catch (error) {
+      if (stale()) return "unavailable";
+      nextProbe = Date.now() + Math.min(300_000, 15_000 * 2 ** Math.min(5, probeFailures++));
+      const unsupported = error instanceof BridgeApiError && error.code === "unsupported_api_contract";
+      if (changed || unsupported) {
+        const warning = unsupported
+          ? "Bridge 契约已更新，当前前端可能需要更新"
+          : "检测到接口版本变化，但能力信息刷新失败";
+        if (!refreshBlocked) session.notify(t(warning), "danger");
+        refreshBlocked = true;
+        Object.assign(state.bridge, { available: false, synchronized: false, title: warning });
+      }
+      return "unavailable";
+    }
+  })();
+  bridgeIdentityProbePromise = operation;
+  const clear = () => {
+    if (bridgeIdentityProbePromise === operation) bridgeIdentityProbePromise = null;
+  };
+  void operation.then(clear, clear);
+  return operation;
 }
 
 async function importFiles(files: File[]) {
@@ -216,6 +301,7 @@ export function useDashboard() {
     resumeToast: session.resumeToast,
     applyBundle,
     checkBridge,
+    refreshBridgeIfChanged,
     ensureBridgeReady,
     loadHistory: runs.loadHistory,
     openRun: runs.openRun,

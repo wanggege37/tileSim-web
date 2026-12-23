@@ -154,9 +154,16 @@ def validate_execution_input(value, custom_inputs, *, scenario_id, fidelity_poli
         hw = kernel["hardware"]
         if "kernel_efficiency" not in dense or hw["target_profile_id"] != dense["device_profile_id"] or hw["compute_units"] != dense["kernel_efficiency"]["compute_units"]:
             raise RequestValidationError("Hardware identity/compute units must match dense kernel_efficiency.", "/execution_input/kernel_execution/hardware")
+        preset_selected = False
         for selector, selection in kernel["operations"].items():
             path = pointer("/execution_input/kernel_execution/operations", selector)
             s = selection["strategy"]
+            if "memory_preset" in s:
+                preset_selected = True
+                if (selector != "prefill/norm_qkv" or dense["model_id"] != "cpu-dense-2layer"
+                        or len(requests) != 1 or requests[0].get("prompt_tokens") != 8
+                        or requests[0].get("tp_degree", 1) != 1):
+                    raise RequestValidationError("Memory preset requires CPU Dense prefill/norm_qkv, one 8-token prompt and TP 1.", path + "/strategy/memory_preset")
             if s["dtype"] != hw["matrix_dtype"]:
                 raise RequestValidationError("dtype differs from hardware.matrix_dtype", path + "/strategy/dtype")
             if s["threads"] % 32 or s["threads"] > min(hw["threads_per_block"], hw["threads_per_unit"]) or s["shared_bytes"] > hw["shared_bytes_per_unit"] or s["threads"] * s["registers_per_thread"] > hw["registers_per_unit"]:
@@ -165,4 +172,6 @@ def validate_execution_input(value, custom_inputs, *, scenario_id, fidelity_poli
                 raise RequestValidationError("Non-declared strategy requires source_reference", path + "/strategy/source_reference")
             if s["source"] == "launch_observation" and "launch_grid" not in s:
                 raise RequestValidationError("Launch observation requires launch_grid", path + "/strategy/launch_grid")
+        if kernel.get("layered_memory_timing_enabled") and not preset_selected:
+            raise RequestValidationError("Select a memory preset before enabling layered timing.", "/execution_input/kernel_execution/layered_memory_timing_enabled")
     return clean

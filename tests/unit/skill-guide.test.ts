@@ -35,8 +35,7 @@ it("opens the correct detail for each topic and restores focus on Escape", async
     const dialog = document.querySelector<HTMLElement>("[role='dialog']");
     expect(dialog?.querySelector("h2")?.textContent).toBe(topic.get("strong").text());
     expect(dialog?.textContent).not.toMatch(/claude[ -]?code/i);
-    if (topic.text().includes("安装 Skill"))
-      expect(dialog?.textContent).toContain("--base-url " + location.origin + " site doctor");
+    if (topic.text().includes("安装 Skill")) expect(dialog?.textContent).toContain("把下载的 ZIP 直接发给");
     if (topic.text().includes("生成提问")) {
       expect(dialog?.querySelector("textarea")).not.toBeNull();
     } else {
@@ -69,8 +68,7 @@ it("copies the visible prompt in the selected language", async () => {
   expect(writeText).toHaveBeenCalledWith(dialog.querySelector("blockquote")?.textContent);
   expect(dialog.querySelector("blockquote")?.textContent).toContain(location.origin);
   expect(dialog.querySelector("[role='status']")?.textContent).toBe("Prompt copied.");
-  expect(guide.get("a[download]").attributes("download")).toBe("tilesim-toolkit.zip");
-  expect(guide.get("a[download]").attributes("href")).toBe("/downloads/tilesim-toolkit.zip");
+  expect(guide.get(".skill-guide__intro button").text()).toBe("Download skill package");
 });
 
 it("keeps the measured comparison available in a separate detail disclosure", async () => {
@@ -163,4 +161,45 @@ it("checks exploration bounds and omits execution instructions in validation-onl
   expect(preview.element.value).toContain("只做校验");
   expect(preview.element.value).not.toContain("最多提交");
   expect(preview.element.value).not.toContain("保存回放");
+});
+
+it("has a single download action without setup or platform controls", async () => {
+  const intro = guide.get(".skill-guide__intro");
+  expect(intro.findAll("button")).toHaveLength(1);
+  expect(intro.get("button").text()).toBe("下载 Skill 包");
+  expect(guide.find("select, textarea, a[download]").exists()).toBe(false);
+  expect(guide.text()).not.toMatch(/选择 Agent|通用版|自带运行组件|复制说明/);
+  const download = vi.spyOn(await import("../../src/lib/skill-toolkit"), "downloadToolkit").mockResolvedValue();
+  try {
+    await intro.get("button").trigger("click");
+    await vi.waitFor(() => expect(download).toHaveBeenCalledWith("/downloads/tilesim-toolkit.zip", false, false));
+    expect(guide.get("[role=status]").text()).toContain("tilesim-skill.zip");
+  } finally {
+    download.mockRestore();
+  }
+});
+
+it("includes the Windows runtime automatically and allows retry after a failed download", async () => {
+  const marker = document.createElement("meta");
+  marker.name = "tilesim-toolkit";
+  marker.content = "win-x64";
+  document.head.append(marker);
+  vi.stubGlobal("navigator", { userAgent: "Windows NT 10.0" });
+  const download = vi
+    .spyOn(await import("../../src/lib/skill-toolkit"), "downloadToolkit")
+    .mockRejectedValueOnce(new Error("Unavailable"))
+    .mockResolvedValue();
+  try {
+    guide.unmount();
+    guide = mount(SkillGuideView, { attachTo: shell, global: { stubs: { teleport: true } } });
+    const button = guide.get(".skill-guide__intro button");
+    await button.trigger("click");
+    await vi.waitFor(() => expect(guide.get("[role=status]").text()).toContain("下载失败"));
+    expect(download).toHaveBeenCalledWith("/downloads/tilesim-toolkit-win-x64.zip", false, true);
+    await button.trigger("click");
+    await vi.waitFor(() => expect(guide.get("[role=status]").text()).toContain("tilesim-skill.zip"));
+  } finally {
+    download.mockRestore();
+    marker.remove();
+  }
 });

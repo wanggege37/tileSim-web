@@ -32,6 +32,18 @@ def check_files():
     return candidate
 
 
+def verified_count(report):
+    import xml.etree.ElementTree as ET
+    rows = ET.parse(report).findall(".//testcase")
+    names = {row.get("name") for row in rows}
+    baseline = json.loads((ROOT / "ops/ctest-baseline.json").read_text())
+    require(baseline and set(baseline) <= names and len(rows) == len(names)
+            and all(row.get("status") == "run" and not any(
+                row.find(k) is not None for k in ("failure", "error", "skipped")) for row in rows),
+            "Failed, skipped or missing baseline tests")
+    return len(rows)
+
+
 def check_runtime(candidate):
     sys.path.insert(0, str(ROOT / "bridge"))
     from api.personal import validate_origin
@@ -54,7 +66,17 @@ def check_runtime(candidate):
     require(cli.is_file() and os.access(cli, os.X_OK), "Executable backend required")
     require((Path(os.environ["TILESIM_ROOT"]) / "docs/examples/s1_runtime_trace.json").is_file(), "Missing backend inputs")
     release = json.loads(Path(os.environ["TILESIM_DEPLOYMENT_MANIFEST"]).read_text(encoding="utf8"))
-    require(release.get("deployment_mode") == "packaged" and release.get("ctest_passed") == 151 and
+    report = cli.with_name("ctest.xml")
+    if report.is_file():
+        count = verified_count(report)
+        require(not report.is_symlink() and hashlib.sha256(report.read_bytes()).hexdigest() == release.get("ctest_sha256"),
+                "Unexpected backend test report")
+    else:
+        require(candidate["backend_revision"] == "acae08901fdae63678cfb1fb8cc73c49edb9444f" and
+                release.get("tilesim_cli_digest") == "211e7f241c562ffd4891bf13f15fc4a0a32487358f77182f3361d3e4b4664e8c",
+                "Missing test report for new backend")
+        count = len(json.loads((ROOT / "ops/ctest-baseline.json").read_text()))
+    require(release.get("deployment_mode") == "packaged" and release.get("ctest_passed") == count and
             release.get("backend_source_revision") == release.get("build_revision") == candidate["backend_revision"],
             "Unexpected backend source or build")
     require(release.get("tilesim_cli_digest") == hashlib.sha256(cli.read_bytes()).hexdigest(), "Backend digest mismatch")

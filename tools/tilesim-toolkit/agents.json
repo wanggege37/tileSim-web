@@ -1,0 +1,22 @@
+[
+  { "id": "workbuddy", "label": "WorkBuddy", "dir": ".workbuddy/skills" },
+  { "id": "codex", "label": "Codex", "dir": ".codex/skills" },
+  { "id": "claude", "label": "Claude Code", "dir": ".claude/skills" },
+  { "id": "cursor", "label": "Cursor", "dir": ".cursor/skills" },
+  { "id": "github-copilot", "label": "GitHub Copilot", "dir": ".copilot/skills" },
+  { "id": "gemini-cli", "label": "Gemini CLI", "dir": ".gemini/skills" },
+  { "id": "opencode", "label": "OpenCode", "dir": ".config/opencode/skills" },
+  { "id": "windsurf", "label": "Windsurf", "dir": ".codeium/windsurf/skills" },
+  { "id": "codebuddy", "label": "CodeBuddy", "dir": ".codebuddy/skills" },
+  { "id": "trae", "label": "Trae", "dir": ".trae/skills" },
+  { "id": "trae-cn", "label": "Trae CN", "dir": ".trae-cn/skills" },
+  { "id": "qwen-code", "label": "Qwen Code", "dir": ".qwen/skills" },
+  { "id": "openclaw", "label": "OpenClaw", "dir": ".openclaw/skills" },
+  { "id": "kiro-cli", "label": "Kiro CLI", "dir": ".kiro/skills" },
+  { "id": "antigravity", "label": "Antigravity", "dir": ".gemini/config/skills" },
+  { "id": "kilo", "label": "Kilo Code", "dir": ".kilo/skills" },
+  { "id": "roo", "label": "Roo Code", "dir": ".roo/skills" },
+  { "id": "goose", "label": "Goose", "dir": ".config/goose/skills" },
+  { "id": "droid", "label": "Droid", "dir": ".factory/skills" },
+  { "id": "universal", "label": "Agent Skills · Cline / Kimi Code CLI / Pi / Zed", "dir": ".agents/skills" }
+]

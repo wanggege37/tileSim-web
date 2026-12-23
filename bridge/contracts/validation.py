@@ -274,6 +274,64 @@ def require_synthetic_provenance(document: object, label: str) -> None:
         )
 
 
+ROUTED_FIELDS = {"contention_scope", "disabled_link_id", "offline_endpoint", "outage_link_id",
+                 "outage_begin_ps", "outage_end_ps", "outage_timeout_ps"}
+
+
+def validate_routed_bindings(graph):
+    bindings = graph["module_bindings"]
+    domains = graph["domains"]
+    links = graph.get("links", [])
+    names = set()
+    for index, binding in enumerate(bindings):
+        name = binding["module_name"]
+        root = f"/custom_inputs/topology/topology/module_bindings/{index}"
+        if name in names:
+            raise RequestValidationError("Duplicate network model name.", root + "/module_name")
+        names.add(name)
+        params = binding.get("override_params", {})
+        if not ROUTED_FIELDS.intersection(params):
+            continue
+        path = root + "/override_params/"
+        scope = params.get("contention_scope", "domain")
+        owners = [d for d in domains if d["module_binding"] == name]
+        if (scope not in ("domain", "directed_link", "endpoint_port") or not owners
+                or name != "generic_" + binding["module_kind"] + "_des"
+                or any(d["domain_type"] != binding["module_kind"] for d in owners)):
+            raise RequestValidationError("ROUTED_CONTENTION_REQUIRES_UNPROFILED_GENERIC_DES", path + "contention_scope")
+        fault = set(params).intersection({"offline_endpoint", "disabled_link_id", "outage_link_id"})
+        times = ("outage_begin_ps", "outage_end_ps", "outage_timeout_ps")
+        if "outage_link_id" in fault or any(k in params for k in times):
+            for key in times:
+                raw = params.get(key)
+                if not isinstance(raw, str) or not re.fullmatch("[0-9]{1,20}", raw) or int(raw) >= 2**64:
+                    raise RequestValidationError("Expected uint64 picoseconds as decimal text.", path + key)
+            if int(params[times[0]]) >= int(params[times[1]]):
+                raise RequestValidationError("Outage end must follow its start.", path + times[1])
+            if int(params[times[2]]) == 0:
+                raise RequestValidationError("Outage timeout must be positive.", path + times[2])
+            if "outage_link_id" not in fault:
+                raise RequestValidationError("Select an outage link.", path + "outage_link_id")
+        if not fault:
+            continue
+        key = sorted(fault)[0]
+        target = params[key]
+        if (len(fault) != 1 or scope == "domain" or not isinstance(target, str)
+                or not target or len(target) > 256):
+            raise RequestValidationError("Choose one routed fault target.", path + key)
+        for owner in owners:
+            if key == "offline_endpoint":
+                valid = target in owner["member_devices"] and any(d["device_id"] == target for d in graph["devices"])
+            else:
+                valid = sum(link["domain_id"] == owner["domain_id"] and link.get("link_id") == target
+                            for link in links) == 1
+            if not valid:
+                raise RequestValidationError("INVALID_ROUTED_FAULT_TARGET", path + key)
+    for index, domain in enumerate(domains):
+        if domain["module_binding"] not in names:
+            raise RequestValidationError("Unknown network model.", f"/custom_inputs/topology/topology/domains/{index}/module_binding")
+
+
 def validate_custom_inputs(value: object) -> dict:
     """Accept only a bounded pair of JSON documents for the fixed hosted S1->S6 path."""
     if not isinstance(value, dict) or set(value) != {"runtime_trace", "topology"}:
@@ -614,7 +672,7 @@ def validate_custom_inputs(value: object) -> dict:
             )
         reject_unknown_fields(
             override_params,
-            {"bandwidth_gbps", "latency_us", "queue_factor", "oversubscription_factor"},
+            {"bandwidth_gbps", "latency_us", "queue_factor", "oversubscription_factor"} | ROUTED_FIELDS,
             f"{label}.override_params",
         )
         validate_optional_numbers(
@@ -712,6 +770,7 @@ def validate_custom_inputs(value: object) -> dict:
                 f"{domain_label}.failure_policy is unsupported.",
                 pointer_for_label(f"{domain_label}.failure_policy"),
             )
+    validate_routed_bindings(topology_root)
     workload = topology.get("workload")
     if workload is not None:
         if not isinstance(workload, dict):

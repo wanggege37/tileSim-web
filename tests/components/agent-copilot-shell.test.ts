@@ -261,7 +261,7 @@ describe("TileSim assistant", () => {
     wrapper.unmount();
   });
 
-  it("keeps credentials in the tab and requires a new key for a different gateway", async () => {
+  it("clears saved credentials on disconnect and requires a new key for a different gateway", async () => {
     const fetch = vi.fn().mockResolvedValue(
       stream([
         ["health", { elapsed_ms: 25 }],
@@ -272,7 +272,7 @@ describe("TileSim assistant", () => {
     const wrapper = render();
     await wrapper.get('button[aria-label="连接设置"]').trigger("click");
     expect(wrapper.find('.protocol [aria-pressed="true"]').exists()).toBe(false);
-    for (const input of wrapper.findAll("form input")) expect((input.element as HTMLInputElement).value).toBe("");
+    for (const input of wrapper.findAll("form input:not([type=checkbox])")) expect((input.element as HTMLInputElement).value).toBe("");
     await configure(wrapper);
     await wrapper.get("#manual-model").setValue("test-model");
     await wrapper.get(".connection .actions button").trigger("click");

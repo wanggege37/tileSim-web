@@ -222,7 +222,13 @@
         "attention_des": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["schema_version", "query_tile_tokens", "key_tile_tokens", "buffer_slots", "buffer_capacity_bytes"],
+          "required": [
+            "schema_version",
+            "query_tile_tokens",
+            "key_tile_tokens",
+            "buffer_slots",
+            "buffer_capacity_bytes"
+          ],
           "properties": {
             "schema_version": { "const": "tilesim.attention_des.v1" },
             "query_tile_tokens": { "type": "integer", "minimum": 1, "maximum": 4096 },
@@ -234,7 +240,14 @@
         "gemm_des": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["schema_version", "tile_rows", "tile_columns", "output_buffer_slots", "output_buffer_bytes", "memory_policy"],
+          "required": [
+            "schema_version",
+            "tile_rows",
+            "tile_columns",
+            "output_buffer_slots",
+            "output_buffer_bytes",
+            "memory_policy"
+          ],
           "properties": {
             "schema_version": { "const": "tilesim.gemm_des.v1" },
             "tile_rows": { "type": "integer", "minimum": 1, "maximum": 65536 },
@@ -246,18 +259,40 @@
             "input_buffer_slots": { "type": "integer", "minimum": 0, "maximum": 16 },
             "input_buffer_bytes": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
             "communication_group_tiles": { "type": "integer", "minimum": 1, "maximum": 64 },
-            "operation_selectors": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+            "operation_selectors": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "uniqueItems": true
+            },
             "cta_wave_slots": { "type": "integer", "minimum": 0, "maximum": 64 }
           }
         },
         "moe_des": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["schema_version", "expert_devices", "top_k", "tile_tokens", "buffer_slots", "buffer_capacity_bytes", "seed", "routing_rule"],
+          "required": [
+            "schema_version",
+            "expert_devices",
+            "top_k",
+            "tile_tokens",
+            "buffer_slots",
+            "buffer_capacity_bytes",
+            "seed",
+            "routing_rule"
+          ],
           "properties": {
             "schema_version": { "const": "tilesim.moe_des.v1" },
-            "expert_devices": { "type": "array", "minItems": 1, "maxItems": 128, "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
-            "expert_tp_groups": { "type": "array", "items": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1 } } },
+            "expert_devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 128,
+              "items": { "type": "string", "minLength": 1 },
+              "uniqueItems": true
+            },
+            "expert_tp_groups": {
+              "type": "array",
+              "items": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1 } }
+            },
             "top_k": { "type": "integer", "minimum": 1, "maximum": 8 },
             "tile_tokens": { "type": "integer", "minimum": 1, "maximum": 4096 },
             "buffer_slots": { "type": "integer", "minimum": 1, "maximum": 64 },
@@ -483,6 +518,7 @@
             "threads_per_block"
           ]
         },
+        "layered_memory_timing_enabled": { "type": "boolean" },
         "operations": {
           "type": "object",
           "minProperties": 1,
@@ -501,6 +537,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "memory_preset": { "enum": ["cold", "warm"] },
                   "implementation_id": {
                     "type": "string",
                     "minLength": 1,

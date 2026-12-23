@@ -25,11 +25,15 @@ COMMANDS = {
     "artifact.list": ("run_id",),
     "artifact.get": ("run_id", "artifact_id"),
 }
+VISUAL_METRICS = ("end_to_end_latency_us", "throughput_requests_per_second", "complete_events", "fabric_record_count")
 REFERENCES = ("reporting", "recovery", "request-examples")
 TOOL_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["command"],
     "properties": {
-        "command": {"type": "string", "enum": [*COMMANDS, "skill.reference", "experiment.propose"]},
+        "command": {"type": "string", "enum": [*COMMANDS, "skill.reference", "experiment.propose", "display.table", "display.chart"]},
+        "run_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 6},
+        "metric": {"type": "string", "enum": list(VISUAL_METRICS)},
+        "chart": {"type": "string", "enum": ["bar", "line"]},
         "reference": {"type": "string", "enum": list(REFERENCES)},
         "scenario_id": {"type": "string"}, "run_id": {"type": "string"}, "artifact_id": {"type": "string"},
         "against": {"type": "string", "description": "Second distinct run ID for run.compare"},
@@ -132,7 +136,20 @@ async def invoke_cli(root, port, emit, args):
     failed = False
     evidence = {}
     try:
-        if command == "skill.reference":
+        if command in ("display.table", "display.chart"):
+            ids = args.get("run_ids", [args.get("run_id")])
+            kind = "table" if command == "display.table" else args.get("chart", "bar")
+            metric = args.get("metric", VISUAL_METRICS[0])
+            if (not isinstance(ids, list) or not 1 <= len(ids) <= 6 or len(set(ids)) != len(ids)
+                    or kind not in ("table", "bar", "line") or metric not in VISUAL_METRICS):
+                raise ValueError
+            runs = [await cli(root, port, "run.summary", {"run_id": run_id}, None) for run_id in ids]
+            evidence["visual"] = {"kind": kind, "metric": metric, "runs": runs}
+            evidence["reports"] = runs
+            result = {"displayed": kind, "metric": metric, "runs": [
+                {"run_id": row["run_id"], "status": row["status"],
+                 "values": {key: (row.get("report") or {}).get(key) for key in VISUAL_METRICS}} for row in runs]}
+        elif command == "skill.reference":
             reference = args.get("reference")
             if reference not in REFERENCES:
                 raise ValueError
