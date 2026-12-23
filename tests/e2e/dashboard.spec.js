@@ -2502,11 +2502,19 @@ test("hash-bound evidence links locate JSON Pointers and survive reload", async 
   await expect(page.locator(".attribution-audit")).toContainText("required_propagation_node_missing_or_unresolved");
   await expectNoUnexpectedTextOverflow(page);
 
+  expect(browserFailures).toEqual([]);
+});
+
+test("hash-bound evidence links reject a mismatched SHA-256 before displaying content", async ({ page }) => {
+  const fixture = fixtureCase("synthetic-s1-s6-complete");
+  const browserFailures = await openFixture(page, fixture, "metrics");
   await page.goto(
     "/execution?run=run-fixture-f1&evidence_artifact=metrics&evidence_sha=" +
       "b".repeat(64) +
       "&evidence_pointer=%2Fsummary%2Fthroughput_requests_per_second",
+    { waitUntil: "commit" },
   );
+  await expect(page.locator('.app-shell[data-app-ready="true"]')).toBeVisible({ timeout: 30000 });
   await expect(page).toHaveURL(/\/raw-evidence\?run=run-fixture-f1&evidence_artifact=metrics/);
   await expect(page.locator(".json-artifact-empty--error")).toContainText("SHA-256");
   await expect(page.locator(".artifact-virtual-viewer")).toHaveCount(0);
@@ -3704,7 +3712,10 @@ test("unknown schema fails closed to the complete raw report", async ({ page }, 
   const browserFailures = await openFixture(page, fixture);
   await expect(page.getByRole("alert")).toContainText("结构化视图尚未适配该报告版本");
   await expect(page.getByRole("alert")).toContainText("wind_tunnel.run.v999");
-  await page.locator(".json-artifact-panel").evaluate((element) => (element.open = true));
+  await expect(page.locator(".app-header h1")).toHaveText("运行概览");
+  const rawPanel = page.locator('[data-help-anchor="unsupported_schema-raw"] .json-artifact-panel');
+  await rawPanel.locator(":scope > summary").click();
+  await expect(rawPanel).toHaveAttribute("open", "");
   await expect(page.locator(".artifact-line-text").filter({ hasText: "must-remain-visible" })).toBeVisible();
   await expectNoUnexpectedTextOverflow(page);
   expect(browserFailures).toEqual([]);
