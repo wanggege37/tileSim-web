@@ -1,4 +1,33 @@
 export const workbenchReviewEnglishCatalog: Readonly<Record<string, string>> = {
+  "本站成员可查看实验名称并复制合成参数，请勿填写敏感信息。":
+    "Site members can see experiment names and copy synthetic settings. Do not include sensitive data.",
+  记录范围: "History scope",
+  我的记录: "My runs",
+  全部记录: "All runs",
+  已复制实验配置: "Experiment configuration copied",
+  无法读取实验配置: "Could not read this configuration",
+  复制配置: "Copy configuration",
+  "浏览器未允许自动复制，请选中下方配置后按 Ctrl+C。":
+    "Automatic copying is unavailable. Select the configuration below and press Ctrl+C.",
+  运行来源: "Run source",
+  全部来源: "All sources",
+  全部状态: "All statuses",
+  网页: "Web",
+  匿名直跑: "Anonymous API",
+  "搜索实验名称、场景或运行 ID": "Search by experiment, scenario or run ID",
+  "本站成员可查阅运行摘要并复用合成参数。报告、日志和文件仅本人可见。":
+    "Site members can browse summaries and reuse synthetic parameters. Reports, logs and files are private.",
+  场景与精度: "Scenario and fidelity",
+  "成员 {id}": "Member {id}",
+  我: "Me",
+  "PD 分离示例": "Disaggregated prefill and decode",
+  新建副本: "Open a copy",
+  等待运行结束: "Waiting for completion",
+  缺少可共享的完整配置: "No complete shareable configuration",
+  "正在读取实验配置…": "Loading configuration\u2026",
+  "当前后端不支持这份配置。": "The current backend does not support this configuration.",
+  "实验副本 {id}": "Experiment copy {id}",
+  "已载入运行 {id} 的配置，可编辑后提交。": "Loaded settings from {id}. Review and edit them before submitting.",
   "后端输入要求已变化，已保留草稿。请先保存需要的内容，再加载当前模板或导入匹配的输入包。":
     "Backend input requirements changed. Your draft is intact. Save what you need before loading a new template or importing matching inputs.",
   "暂时无法核对后端版本，未提交实验，请稍后重试":

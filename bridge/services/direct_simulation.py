@@ -1,4 +1,4 @@
-"""Bounded synchronous simulation. No workspace, account, idempotency cache or run index."""
+"""Bounded synchronous simulation. Anonymous results are ephemeral. A separate ledger retains shared parameters."""
 import base64
 import subprocess
 import tempfile
@@ -8,7 +8,8 @@ from pathlib import Path
 
 from contracts.run_request import validate_run_request
 from contracts.validation import RequestValidationError
-from repositories import runs as repository
+from repositories import runs as repository, shared_history
+from services.shared_history import snapshot
 from services import execution
 
 
@@ -57,7 +58,7 @@ def _run_cli(args, **options):
     return subprocess.run(args, **options)
 
 
-def simulate(bridge, command, replay, *, include_inputs=False):
+def simulate(bridge, command, replay, *, include_inputs=False, history_store=None):
     run_id = "run-direct-" + uuid.uuid4().hex
     scenario = bridge.SCENARIOS[command.scenario_id]
     run = dict(run_id=run_id, scenario_id=command.scenario_id, run_name=command.run_name,
@@ -68,19 +69,32 @@ def simulate(bridge, command, replay, *, include_inputs=False):
         inputs = (bridge.materialize_custom_inputs(directory, scenario, command.custom_inputs)
                   if command.custom_inputs is not None else
                   bridge.materialize_inputs(directory, scenario, command.overrides))
-        execution.execute_run(
-            run_id, inputs, command.fidelity_policy, runs_root=Path(temp),
-            tilesim_cli=bridge.TILESIM_CLI, tilesim_root=bridge.TILESIM_ROOT,
-            runs={run_id: run}, runs_lock=threading.Lock(),
-            report_paths_for=bridge.report_paths_for, is_valid_json_file=bridge.is_valid_json_file,
-            validate_execution_replay=bridge.validate_execution_replay,
-            update_run_metadata=lambda *args, **kwargs: None, now=bridge.now, process_runner=_run_cli,
-        )
+        if history_store:
+            shared_history.start(history_store, run, snapshot(directory))
+        try:
+            execution.execute_run(
+                run_id, inputs, command.fidelity_policy, runs_root=Path(temp),
+                tilesim_cli=bridge.TILESIM_CLI, tilesim_root=bridge.TILESIM_ROOT,
+                runs={run_id: run}, runs_lock=threading.Lock(),
+                report_paths_for=bridge.report_paths_for, is_valid_json_file=bridge.is_valid_json_file,
+                validate_execution_replay=bridge.validate_execution_replay,
+                update_run_metadata=lambda *args, **kwargs: None, now=bridge.now, process_runner=_run_cli,
+            )
+        finally:
+            if history_store:
+                shared_history.finish(history_store, run)
         fields = ("run_id", "scenario_id", "run_name", "fidelity_policy", "created_at", "status", "failure_code")
         if include_inputs and run["status"] == "failed":
             fields += tuple(key for key in SKILL_FAILURE_FIELDS if run.get(key) is not None)
         result = {"ephemeral": True, "run": {key: run[key] for key in fields if key in run}}
         if run["status"] != "completed":
+            if include_inputs:
+                # Local handoff only. Keep the original run-bound topology for artifact verification.
+                result["_failed_inputs"] = {
+                    name: (directory / name).read_bytes()
+                    for name in ("input-runtime-trace.json", "input-topology.json")
+                    if (directory / name).is_file() and not (directory / name).is_symlink()
+                }
             return result
         selected = REPORTS | ({"execution-replay"} if replay else set())
         if include_inputs:

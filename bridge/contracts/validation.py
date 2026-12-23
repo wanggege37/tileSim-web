@@ -359,7 +359,7 @@ def kv_admission_issue(trace: dict, overrides: dict | None = None) -> RequestVal
     )
 
 
-def validate_custom_inputs(value: object) -> dict:
+def validate_custom_inputs(value: object, *, check_admission: bool = True) -> dict:
     """Accept only a bounded pair of JSON documents for the fixed hosted S1->S6 path."""
     if not isinstance(value, dict) or set(value) != {"runtime_trace", "topology"}:
         raise ValueError("custom_inputs must contain runtime_trace and topology objects.")
@@ -579,7 +579,7 @@ def validate_custom_inputs(value: object) -> dict:
             if len(request["participants"]) != request["tp_degree"] or len(set(request["participants"])) != len(request["participants"]):
                 raise RequestValidationError("dynamic participants must be distinct and match tp_degree.", pointer_for_label(f"{label}.participants"))
 
-    issue = kv_admission_issue(trace)
+    issue = kv_admission_issue(trace) if check_admission else None
     if issue:
         raise issue
 

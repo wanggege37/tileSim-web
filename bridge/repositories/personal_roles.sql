@@ -4,9 +4,9 @@
 DO $check$
 BEGIN
     IF current_schema() IS NULL OR current_schema() = 'public'
-       OR NOT EXISTS (SELECT 1 FROM tilesim_installation WHERE revision = 7)
+       OR NOT EXISTS (SELECT 1 FROM tilesim_installation WHERE revision = 8)
        OR 'tilesim_installation'::regclass <> format('%I.tilesim_installation', current_schema())::regclass THEN
-        RAISE EXCEPTION 'Expected a dedicated personal schema at revision 7';
+        RAISE EXCEPTION 'Expected a dedicated personal schema at revision 8';
     END IF;
 END
 $check$;
@@ -50,3 +50,6 @@ GRANT SELECT, INSERT (user_id, origin, ticket), UPDATE (ticket, public_key, agen
     ON tilesim_skill_devices TO tilesim_http;
 GRANT SELECT, INSERT (device_id, nonce), DELETE ON tilesim_skill_requests TO tilesim_http;
 GRANT SELECT (user_id), DELETE ON tilesim_skill_devices TO tilesim_account_ops;
+
+GRANT SELECT, INSERT, UPDATE (status, finished_at) ON tilesim_direct_history TO tilesim_http;
+GRANT SELECT ON tilesim_direct_history TO tilesim_backup_reader;

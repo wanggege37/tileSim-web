@@ -147,12 +147,14 @@ export const router = createRouter({
     {
       path: "/history",
       name: "history",
+      props: (route) => ({ allRuns: route.query.scope === "all" }),
       component: () => import("../views/HistoryView.vue"),
       meta: { workspace: "professional" },
     },
     {
       path: "/experiment",
       name: "experiment",
+      props: (route) => ({ copyRun: typeof route.query.copyRun === "string" ? route.query.copyRun : "" }),
       component: () => import("../views/ExperimentView.vue"),
       meta: { workspace: "professional" },
     },

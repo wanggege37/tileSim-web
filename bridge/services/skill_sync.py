@@ -66,6 +66,13 @@ def archive(bridge, store, identity, result, command=None):
     with tempfile.TemporaryDirectory(dir=bridge.RUNS_ROOT) as temp:
         directory = Path(temp)
         entries = []
+        if not imported and run["status"] == "failed":
+            inputs = result.pop("_failed_inputs", None)
+            if inputs:
+                for name in ("input-runtime-trace.json", "input-topology.json"):
+                    if name in inputs:
+                        (directory / name).write_bytes(inputs[name])
+                entries = bridge.artifact_manifest_for(run_id, directory)["artifacts"]
         if run["status"] == "completed":
             supplied = result["manifest"]
             if supplied["run_id"] != run_id or supplied["api_version"] != bridge.API_VERSION:

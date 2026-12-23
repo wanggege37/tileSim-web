@@ -61,6 +61,14 @@
 | C07 | `DELETE /runs/{run_id}` | 已终止运行 → run_id、deleted | 明确提示工件同步删除，409 时刷新状态 |
 | C08 | `GET /admin/runs` | 可选 owner、before → runs、next_before | 仅运行管理员，不能据此读取他人的工件 |
 
+### 全部记录与实验副本
+
+个人版由同源[账号服务](../../bridge/api/personal.py)在登录检查后提供以下扩展。原 C02 至 C08 权限不变。
+
+- `GET /api/history/runs?q=&source=&status=&page=1` 每页 25 条，按入库时间、运行 ID 倒序。q 为实验名、运行 ID 或场景的子串。来源可选 web、skill、import、direct。支持 preparing、running、completed、failed、incomplete、cancelled。返回 runs、page、page_size、total。仅展示标识、实验名、场景、请求精度、状态、来源、创建时间、是否本人、成员代号和配置可用标记。导入与匿名记录同 ID 时仅显示一次。
+- `GET /api/history/runs/{run_id}/config` 返回供新建实验编辑的 scenario_id、fidelity_policy、gpu_participation_mode、custom_inputs。服务端校验两个输入文件的路径、长度与 SHA-256，移除运行绑定字段和备注。仅开放受控合成输入，旧 KV 失败仍可复制并修改。缺失或已删除返回 404。输入不完整、摘要不符、含外部包或私有执行源码等情况返回 409。读取时记审计。副本须重新通过当前提交校验。
+- 匿名 E09 正式执行单独记录，validate、取模板、拒绝和未提交请求不入库。ephemeral 表示响应报告随临时目录清理，工作台仅保留摘要和可共享配置。历史助手、个人报告、重命名、取消和删除仍使用原本人接口。
+
 ### 失败原因与重试
 
 C02 至 C04 返回的运行状态为 `failed` 时，使用 [runFailure](../../src/lib/run-failure.ts) 展示原因。CLI 执行错误优先用 `cli_cause`、`cli_next_action` 和 `cli_field_path`，工件校验失败使用 Bridge 的 `error`。诊断中保留原文、`failure_code`、`cli_error_code`、`exit_code` 和已有的 `stderr_summary`。没有具体原因时说明缺失。事件流和轮询保留相同的失败对象。运行记录可直接查看失败原因，禁止把失败记录加入对比。

@@ -9,4 +9,6 @@
 
 For an install or update request, match your own local agent to its ID in `agents.json`. Run `node install.mjs --agent <id>` from the extracted folder, using the included `.\tilesim-cli\runtime\node.exe` on Windows when present. Install only for the current host. The installer handles backup, replacement and the public site check. Report its result. Ask before changing sites.
 
+个人站点的全部记录页会显示实验名称、来源、状态和可复用的合成仿真配置。未绑定的直跑也会留下独立记录，报告仅随本次响应返回。请勿在名称或参数中填写敏感信息。只校验参数不会创建记录。
+
 安装后用户要求“跑一次仿真”时，按新版 SKILL.md 执行。个人站点直接用 `run simulate`，需要回放时同次加入 `--output replay.json`。绑定后结果和回放同步到下载账号并保留本机历史。查询直接用 `run list` 和 `run summary`。

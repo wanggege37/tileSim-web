@@ -32,10 +32,12 @@ import {
 import { useDashboard } from "../store/dashboard";
 import { useI18n } from "../i18n";
 import { StepReplacementPanel } from "../features/kernel-authoring";
+import { fetchSharedConfig } from "../features/run-history";
 import { runFailure } from "../lib/run-failure";
 import { createRandomUUID } from "../lib/random-uuid";
 
 const props = defineProps({
+  copyRun: { type: String, default: "" },
   /** Automatic exploration owns the input context while its run is active. */
   explorationLocked: { type: Boolean, default: false },
 });
@@ -52,6 +54,10 @@ const {
   clearExperimentSubmission,
 } = useDashboard();
 const { t } = useI18n();
+const personal = Boolean(globalThis.window?.tilesimAccount);
+const copyId = props.copyRun;
+const copyState = ref(copyId ? "waiting" : "");
+const copyError = ref("");
 const mode = ref("controls");
 const submitting = ref(false);
 const runStatus = ref("");
@@ -105,7 +111,7 @@ watch(
     inputDraftRestored = true;
     inputDraftRevision.value = revision;
     // Never overwrite input already typed while the manifest was loading.
-    if (!(runtimeJson.value || topologyJson.value || mode.value !== "controls")) {
+    if (!copyId && !(runtimeJson.value || topologyJson.value || mode.value !== "controls")) {
       const saved = readExperimentInputDraft(revision);
       if (saved) {
         mode.value = saved.mode;
@@ -247,6 +253,7 @@ const inputErrorMessage = computed(() =>
 // The first actionable blocker drives both the status text and the submit gate.
 // Request validation returns one error at a time, so there is no total to display.
 const submitBlocker = computed(() => {
+  if (copyId && copyState.value !== "ready") return copyError.value || t("正在读取实验配置…");
   if (props.explorationLocked) return t("请先停止自动探索");
   if (!state.bridge.available) return t("本地执行服务未连接");
   if (submissionContractError.value || surface.value.contractError) return t("契约错误，提交已关闭");
@@ -497,6 +504,7 @@ function scalarsMatchDefaults() {
  * not create a run.
  */
 async function ensureDefaultTemplate() {
+  if (copyId && copyState.value !== "ready") return;
   if (inputDraftStale.value) return;
   if (
     !shouldLoadDefaultTemplate({
@@ -525,7 +533,7 @@ watch(mode, () => invalidateTemplateRequest());
 watch(
   () => form.scenario_id,
   (next, previous) => {
-    if (next === previous || inputDraftStale.value) return;
+    if (next === previous || inputDraftStale.value || copyState.value === "loading") return;
     executionInput.value = null;
     executionReady.value = true;
     templateLoadKey = "";
@@ -550,6 +558,42 @@ watch(
   { immediate: true },
 );
 
+// A copy opens in a separate tab. Never substitute a default template if the source is unavailable.
+watch(
+  [surface, backendRevision, () => state.bridge.manifest?.schema_set_revision, () => state.bridge.checking],
+  async ([current, backend, revision, checking]) => {
+    if (copyState.value !== "waiting" || checking || !revision || !current.canSubmit) return;
+    copyState.value = "loading";
+    invalidateTemplateRequest();
+    try {
+      if (!/^run-[a-zA-Z0-9_-]{1,128}$/.test(copyId)) throw new Error(t("无法读取实验配置"));
+      const config = await fetchSharedConfig(copyId, revision, backend);
+      if (!experimentMounted) return;
+      if (
+        revision !== state.bridge.manifest?.schema_set_revision ||
+        backend !== backendRevision.value ||
+        !surface.value.scenarios.some((row) => row.value === config.scenario_id) ||
+        !surface.value.inputModes.includes("json") ||
+        !surface.value.fidelityPolicies.includes(config.fidelity_policy) ||
+        !surface.value.gpuParticipationModes.includes(config.gpu_participation_mode)
+      ) {
+        throw new Error(t("当前后端不支持这份配置。"));
+      }
+      form.scenario_id = config.scenario_id;
+      form.fidelity_policy = config.fidelity_policy;
+      form.gpu_participation_mode = config.gpu_participation_mode;
+      form.run_name = t("实验副本 {id}", { id: copyId.slice(-8) });
+      runtimeJson.value = JSON.stringify(config.custom_inputs.runtime_trace, null, 2);
+      topologyJson.value = JSON.stringify(config.custom_inputs.topology, null, 2);
+      await nextTick();
+      copyState.value = "ready";
+    } catch (error) {
+      copyError.value = error.message || t("无法读取实验配置");
+      copyState.value = "error";
+    }
+  },
+  { immediate: true },
+);
 function resetControls() {
   resetExperimentControls(form, surface.value);
 }
@@ -814,7 +858,21 @@ async function loadBundle(event) {
       <p v-if="props.explorationLocked" class="service-warning" role="status">
         自动探索正在运行，实验配置已锁定；点击助手面板中的“停止”后恢复编辑。
       </p>
-      <fieldset :disabled="props.explorationLocked" class="experiment-page-lock">
+      <p v-if="copyId && copyState !== 'ready'" class="service-warning" role="status">
+        {{
+          copyError ||
+          (state.bridge.checking || copyState === "loading" ? t("正在读取实验配置…") : t("请检查后端实验能力"))
+        }}
+        <a href="/history?scope=all">{{ t("全部记录") }}</a>
+      </p>
+      <p v-if="copyState === 'ready'" class="copy-source">
+        {{ t("已载入运行 {id} 的配置，可编辑后提交。", { id: copyId }) }}
+      </p>
+      <fieldset
+        v-if="!copyId || copyState === 'ready'"
+        :disabled="props.explorationLocked"
+        class="experiment-page-lock"
+      >
         <section class="experiment-setup" :aria-label="t('实验配置')">
           <h2 class="experiment-setup-title"><SlidersHorizontal :size="18" />{{ t("实验设置") }}</h2>
           <ExperimentIdentityPanel
@@ -825,6 +883,9 @@ async function loadBundle(event) {
             :field-path="displayFieldPath"
             data-help-anchor="experiment-identity"
           />
+          <small v-if="personal" class="history-sharing-note">{{
+            t("本站成员可查看实验名称并复制合成参数，请勿填写敏感信息。")
+          }}</small>
           <WorkloadInputPanel
             v-if="workloadMode && workloadAvailable"
             v-model="workloadPreview"
@@ -929,6 +990,17 @@ async function loadBundle(event) {
 </template>
 
 <style scoped>
+.history-sharing-note {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.copy-source {
+  padding: 10px 14px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+}
 .experiment-page-lock {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

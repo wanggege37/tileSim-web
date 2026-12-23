@@ -12,7 +12,7 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-REVISION = 7
+REVISION = 8
 REMEMBER_SECONDS = 7 * 24 * 60 * 60
 SHORT_SESSION_SECONDS = 8 * 60 * 60
 # One rule for browser reads, live streams, admin checks, CLI delegation and cleanup.
@@ -50,6 +50,7 @@ class PersonalStore:
                 raise ValueError("Supply a new empty database schema")
             db.execute(migration.read_text(encoding="utf-8"))
             db.execute(migration.with_name("007_skill.sql").read_text(encoding="utf-8"))
+            db.execute(migration.with_name("008_direct_history.sql").read_text(encoding="utf-8"))
             db.execute("INSERT INTO tilesim_installation (installation,revision) VALUES (%s,%s)", (installation, REVISION))
             root.mkdir(mode=0o700)
             (root / "runs").mkdir(mode=0o700)
@@ -84,8 +85,8 @@ class PersonalStore:
             row = db.execute("SELECT installation, revision FROM tilesim_installation FOR UPDATE").fetchone()
             if row == (installation, REVISION):
                 return False
-            if row not in ((installation, 5), (installation, 6)):
-                raise ValueError("Expected the matching personal installation at revision 5 or 6")
+            if row not in ((installation, 5), (installation, 6), (installation, 7)):
+                raise ValueError("Expected the matching personal installation at revision 5, 6 or 7")
             role = db.execute("""
                 SELECT 1 FROM pg_roles WHERE rolname='tilesim_http'
                   AND has_column_privilege(oid, 'tilesim_sessions', 'digest', 'INSERT')
@@ -95,9 +96,14 @@ class PersonalStore:
                 if role:
                     db.execute("GRANT INSERT (remembered) ON tilesim_sessions TO tilesim_http")
             folder = Path(__file__).parent
-            db.execute((folder / "migrations/007_skill.sql").read_text(encoding="utf-8"))
+            if row[1] < 7:
+                db.execute((folder / "migrations/007_skill.sql").read_text(encoding="utf-8"))
+                if role:
+                    db.execute((folder / "skill_roles.sql").read_text(encoding="utf-8"))
+            db.execute((folder / "migrations/008_direct_history.sql").read_text(encoding="utf-8"))
             if role:
-                db.execute((folder / "skill_roles.sql").read_text(encoding="utf-8"))
+                db.execute("GRANT SELECT, INSERT, UPDATE (status, finished_at) ON tilesim_direct_history TO tilesim_http")
+                db.execute("GRANT SELECT ON tilesim_direct_history TO tilesim_backup_reader")
             db.execute("UPDATE tilesim_installation SET revision=%s", (REVISION,))
             return True
 
@@ -112,6 +118,8 @@ class PersonalStore:
 
     def recover(self, instance):
         with self.connect() as db:
+            db.execute("""UPDATE tilesim_direct_history SET status='incomplete',finished_at=now()
+                          WHERE status='running'""")
             rows = db.execute("""
                 UPDATE tilesim_runs SET metadata=metadata || jsonb_build_object(
                     'status','failed','failure_code','bridge_execution_interrupted',
