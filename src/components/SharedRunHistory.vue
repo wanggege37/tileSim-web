@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
-import { RefreshCw, Search, SquareArrowOutUpRight } from "@lucide/vue";
+import { RefreshCw, Search } from "@lucide/vue";
 import { useI18n } from "../i18n";
 import { useDashboard } from "../store/dashboard";
 import { formatDate, statusLabel } from "../lib/format";
 import { reportLabel } from "../lib/subsystem-labels";
 import StatusPill from "./StatusPill.vue";
+import RunCopyLink from "./RunCopyLink.vue";
 import CopyRunConfig from "./CopyRunConfig.vue";
 import { fetchSharedPage } from "../features/run-history";
 
@@ -118,13 +119,7 @@ watch(data, (value) => {
               <td>
                 <div v-if="run.can_copy" class="run-actions">
                   <CopyRunConfig :run-id="run.run_id" />
-                  <a
-                    class="button button--small button--primary"
-                    :href="'/experiment?copyRun=' + encodeURIComponent(run.run_id)"
-                    target="_blank"
-                    rel="noopener"
-                    ><SquareArrowOutUpRight :size="14" />{{ t("新建副本") }}</a
-                  >
+                  <RunCopyLink :run-id="run.run_id" />
                 </div>
                 <small v-else>{{
                   t(["running", "preparing"].includes(run.status) ? "等待运行结束" : "缺少可共享的完整配置")
@@ -202,10 +197,5 @@ small {
 .run-actions {
   justify-content: flex-end;
   gap: 8px;
-}
-.run-actions a.button {
-  color: var(--on-accent);
-  background: var(--accent);
-  text-decoration: none;
 }
 </style>

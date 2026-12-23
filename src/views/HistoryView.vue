@@ -2,6 +2,7 @@
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { GitCompareArrows, Pencil, RefreshCw, Search, Trash2, X } from "@lucide/vue";
 import { cancelHistoryRun } from "../features/run-history";
+import RunCopyLink from "../components/RunCopyLink.vue";
 import CopyRunConfig from "../components/CopyRunConfig.vue";
 import SharedRunHistory from "../components/SharedRunHistory.vue";
 import ComparisonPanel from "../components/ComparisonPanel.vue";
@@ -285,15 +286,7 @@ async function submitDelete() {
                     >
                       {{ t("取消本次运行") }}
                     </button>
-                    <CopyRunConfig
-                      v-if="
-                        personal &&
-                        ['controls', 'json', 'skill'].includes(run.input_mode) &&
-                        ['completed', 'failed'].includes(run.status)
-                      "
-                      :run-id="run.run_id"
-                      compact
-                    />
+                    <CopyRunConfig v-if="personal && run.can_copy" :run-id="run.run_id" compact />
                     <button class="icon-button" :title="t('重命名')" @click="beginRename(run)">
                       <Pencil :size="16" /></button
                     ><button
@@ -314,7 +307,14 @@ async function submitDelete() {
                         state.history.selected.includes(run.run_id) ? t("已选择") : t("对比")
                       }}
                     </button>
+                    <RunCopyLink v-if="personal && run.can_copy" :run-id="run.run_id" />
                   </div>
+                  <small
+                    v-if="personal && run.can_copy === false && ['completed', 'failed'].includes(run.status)"
+                    class="copy-unavailable"
+                  >
+                    {{ t("缺少可共享的完整配置") }}
+                  </small>
                 </td>
               </tr>
             </tbody>
@@ -386,8 +386,17 @@ async function submitDelete() {
 </template>
 
 <style scoped>
+.history-scopes ~ .history-panel .history-table {
+  min-width: 940px;
+}
 .history-scopes ~ .history-panel .history-table th:last-child {
-  width: 250px;
+  width: 354px;
+}
+.copy-unavailable {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 .history-scopes {
   display: flex;

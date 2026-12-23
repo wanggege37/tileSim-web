@@ -63,6 +63,8 @@
 
 ### 全部记录与实验副本
 
+个人版 C02 的每条记录带有 `can_copy`。我的记录和全部记录使用相同的输入索引条件。可复用时点「新建副本」在新标签页打开 `/experiment?copyRun={run_id}`，读取下方配置接口，确认并提交后才创建运行。缺少输入的记录仍可查看原有状态。
+
 个人版由同源[账号服务](../../bridge/api/personal.py)在登录检查后提供以下扩展。原 C02 至 C08 权限不变。
 
 - `GET /api/history/runs?q=&source=&status=&page=1` 每页 25 条，按入库时间、运行 ID 倒序。q 为实验名、运行 ID 或场景的子串。来源可选 web、skill、import、direct。支持 preparing、running、completed、failed、incomplete、cancelled。返回 runs、page、page_size、total。仅展示标识、实验名、场景、请求精度、状态、来源、创建时间、是否本人、成员代号和配置可用标记。导入与匿名记录同 ID 时仅显示一次。

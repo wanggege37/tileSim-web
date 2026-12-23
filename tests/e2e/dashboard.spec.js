@@ -639,6 +639,73 @@ test("workflow review captures history and trace evidence at desktop widths", as
 });
 const tracePackageManifestSha256 = `sha256:${"a".repeat(64)}`;
 
+test("personal history opens an editable copy only for runs with reusable inputs", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.tilesimAccount = { user_id: "owner" };
+  });
+  const failures = await openFixture(page, fixtureCase("synthetic-s1-s6-complete"), "history");
+  const original = {
+    run_id: "run-personal-sample",
+    run_name: "Personal source",
+    status: "completed",
+    scenario_id: "s1_des_example",
+    input_mode: "json",
+    created_at: new Date().toISOString(),
+    can_copy: true,
+  };
+  const config = {
+    scenario_id: original.scenario_id,
+    fidelity_policy: "des",
+    gpu_participation_mode: "gpu_free",
+    custom_inputs: structuredClone(fixtureTemplate),
+  };
+  config.custom_inputs.runtime_trace.policy.max_batch_size = 9;
+  let submissions = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/api/runs")) submissions++;
+  });
+  await page.route("**/api/runs", (route) =>
+    route.fulfill({
+      json: {
+        runs: [
+          original,
+          { ...original, run_id: "run-failed-sample", status: "failed" },
+          { ...original, run_id: "run-missing", input_mode: "skill", status: "failed", can_copy: false },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/history/runs/run-personal-sample/config", (route) => route.fulfill({ json: config }));
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  const rows = page.locator(".run-row");
+  await expect(rows).toHaveCount(3);
+  const source = rows.filter({ hasText: "run-personal-sample" });
+  const link = source.getByRole("link", { name: "新建副本" });
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener");
+  await expect(source.getByRole("button", { name: "复制配置" })).toBeVisible();
+  await expect(rows.filter({ hasText: "run-failed-sample" }).getByRole("link")).toHaveAttribute(
+    "href",
+    "/experiment?copyRun=run-failed-sample",
+  );
+  const missing = rows.filter({ hasText: "run-missing" });
+  await expect(missing.getByRole("link")).toHaveCount(0);
+  await expect(missing).toContainText("缺少可共享的完整配置");
+  await expect(link).toBeVisible();
+  const actions = source.locator(".run-actions");
+  expect(await actions.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight < 56)).toBe(true);
+  const target = await link.getAttribute("href");
+  expect(target).toBe("/experiment?copyRun=run-personal-sample");
+  await page.goto(target, { waitUntil: "commit" });
+  await expect(page.locator(".copy-source")).toContainText("run-personal-sample");
+  await page.locator(".experiment-request-preview summary").click();
+  const preview = page.locator(".experiment-request-preview pre");
+  await expect(preview).toContainText('"max_batch_size": 9');
+  expect(JSON.parse(await preview.textContent()).custom_inputs).toEqual(config.custom_inputs);
+  expect(submissions).toBe(0);
+  expect(failures).toEqual([]);
+});
+
 test("all history filters member and anonymous runs and copies a draft without submission", async ({ page }) => {
   await page.addInitScript(() => {
     window.tilesimAccount = { user_id: "viewer" };
