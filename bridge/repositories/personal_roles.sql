@@ -4,9 +4,9 @@
 DO $check$
 BEGIN
     IF current_schema() IS NULL OR current_schema() = 'public'
-       OR NOT EXISTS (SELECT 1 FROM tilesim_installation WHERE revision = 6)
+       OR NOT EXISTS (SELECT 1 FROM tilesim_installation WHERE revision = 7)
        OR 'tilesim_installation'::regclass <> format('%I.tilesim_installation', current_schema())::regclass THEN
-        RAISE EXCEPTION 'Expected a dedicated personal schema at revision 6';
+        RAISE EXCEPTION 'Expected a dedicated personal schema at revision 7';
     END IF;
 END
 $check$;
@@ -45,3 +45,8 @@ GRANT SELECT ON tilesim_audit TO tilesim_account_ops;
 -- A backup contains password hashes and private run metadata. Keep this login offline.
 GRANT SELECT ON tilesim_users, tilesim_workspaces, tilesim_runs, tilesim_artifacts, tilesim_audit
     TO tilesim_backup_reader;
+
+GRANT SELECT, INSERT (user_id, origin, ticket), UPDATE (ticket, public_key, agent, activated_at), DELETE
+    ON tilesim_skill_devices TO tilesim_http;
+GRANT SELECT, INSERT (device_id, nonce), DELETE ON tilesim_skill_requests TO tilesim_http;
+GRANT SELECT (user_id), DELETE ON tilesim_skill_devices TO tilesim_account_ops;

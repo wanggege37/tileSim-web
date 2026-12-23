@@ -10,6 +10,7 @@ from .validation import (
     validate_custom_inputs,
     validate_design_space_candidates,
     validate_overrides,
+    ROUTED_FIELDS,
     validate_run_name,
 )
 from .execution_input import validate_execution_input
@@ -125,6 +126,11 @@ def validate_run_request(
             else {}
         )
         custom_inputs = validate_custom_inputs(request["custom_inputs"]) if has_custom_inputs else None
+        if custom_inputs and not (capabilities or {}).get("routed_contention"):
+            for i, binding in enumerate(custom_inputs["topology"]["topology"]["module_bindings"]):
+                if ROUTED_FIELDS.intersection(binding.get("override_params", {})):
+                    raise RequestValidationError("Routed contention is unavailable on this backend.",
+                                                 f"/custom_inputs/topology/topology/module_bindings/{i}/override_params")
         execution_input = validate_execution_input(
             request.get("execution_input"), custom_inputs,
             scenario_id=scenario_id, fidelity_policy=fidelity_policy,

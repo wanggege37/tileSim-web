@@ -1,5 +1,4 @@
 """Same-origin HTTP boundary for the opt-in personal-workspace deployment."""
-import hashlib
 import json
 import os
 from ipaddress import IPv4Address, IPv4Network
@@ -17,13 +16,16 @@ from psycopg.errors import UniqueViolation
 
 from repositories.personal import audit_request
 from services.accounts import AccountError, authenticate
+from services import assistant_settings, direct_simulation, skill_sync
+from repositories import skill_devices
 
 COOKIE = "__Host-tilesim"
 GLOBAL_GET = {
+    "workload-resources",
     "health", "manifest", "catalog", "capabilities", "experiment-schema", "operator-execution",
     "trace-packages", "week7/evidence-map",
 }
-GLOBAL_POST = {"operator-execution/validate", "week7/calibration-example", "week7/orchestration-example"}
+GLOBAL_POST = {"workload-intakes/preview", "experiments/preview", "operator-execution/validate", "week7/calibration-example", "week7/orchestration-example"}
 
 
 def validate_origin(origin):
@@ -48,11 +50,11 @@ def handler_for(bridge, store, origin):
     attributes = "HttpOnly; SameSite=Strict; Path=/api" if trial else "Secure; HttpOnly; SameSite=Lax; Path=/"
 
     class PersonalHandler(bridge.BridgeHandler):
+        settings_key = None
         session_cookie = None
         response_started = False
         account = None
         stream_run_id = None
-        cli_challenge = None
 
         def send_response(self, code, message=None):
             # Only fixed action names and validated object IDs enter the audit log.
@@ -70,6 +72,8 @@ def handler_for(bridge, store, origin):
             self.response_started = True
             if self.session_cookie is not None:
                 self.send_header("Set-Cookie", self.session_cookie)
+            if self.settings_key is not None:
+                self.send_header("X-TileSim-Settings-Key", self.settings_key)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             super().end_headers()
@@ -83,8 +87,6 @@ def handler_for(bridge, store, origin):
 
         def personal_session_check(self):
             try:
-                if self.cli_challenge:
-                    return bool(store.cli_session(self.cli_challenge, origin, self.account["grant_id"], self.stream_run_id))
                 return store.stream_allowed(self.session_token, self.stream_run_id)
             except psycopg.Error:
                 return False
@@ -113,56 +115,15 @@ def handler_for(bridge, store, origin):
             account = store.session(self.session_token)
             if not account:
                 return self.deny(401, "login_required", "请先登录。")
+            # Optional response header for this signed-in browser. The session
+            # payload, portable CLI and simulation contract remain unchanged.
+            salt = self.headers.get("X-TileSim-Settings-Salt")
+            if salt is not None:
+                if (not re.fullmatch("[0-9a-f]{32}", salt)
+                        or self.headers.get("X-TileSim-Account") != account["user_id"]):
+                    return self.deny(409, "account_changed", "请刷新后重试。")
+                self.settings_key = assistant_settings.connection_key(bridge.STATE_ROOT, origin, account, salt)
             return bridge.write_json(self, 200, account)
-
-        def cli_approval(self, route):
-            if self.command != "POST":
-                return self.deny(403, "operation_disabled", "请从个人账号页面操作。")
-            user = self.account["user_id"]
-            if route == "auth/cli/revoke":
-                return bridge.write_json(self, 200, store.revoke_cli(user))
-            try:
-                length = self.headers.get("Content-Length", "")
-                if (not re.fullmatch("[0-9]{1,3}", length) or not 0 < int(length) <= 512
-                        or self.headers.get_content_type() != "application/json"):
-                    raise ValueError
-                data = json.loads(self.rfile.read(int(length)).decode("utf-8"))
-                if (not isinstance(data, dict) or data.keys() != {"challenge", "scope"}
-                        or not isinstance(data["challenge"], str)
-                        or not re.fullmatch("[0-9a-f]{64}", data["challenge"])
-                        or data["scope"] not in ("read", "manage")):
-                    raise ValueError
-            except (ValueError, RecursionError):
-                return self.deny(400, "invalid_cli_approval", "请核对终端配对码和授权范围。")
-            grant = store.approve_cli(user, self.session_token, origin, data["challenge"], data["scope"])
-            if not grant:
-                return self.deny(409, "cli_approval_conflict", "配对已失效或已使用，请在终端重新发起。")
-            return bridge.write_json(self, 200, grant)
-
-        def dispatch_cli(self, route):
-            auth = self.headers.get_all("Authorization") or []
-            match = re.fullmatch(r"Bearer tscli_([a-f0-9]{64})", auth[0]) if len(auth) == 1 else None
-            if not match or "Cookie" in self.headers:
-                return self.deny(401, "cli_login_required", "请重新授权 CLI。")
-            self.cli_challenge = hashlib.sha256(match[1].encode("ascii")).hexdigest()
-            pairing = route == "auth/cli/session" and self.command == "GET"
-            grants = self.headers.get_all("X-TileSim-Grant") or []
-            if not pairing and (len(grants) != 1 or not re.fullmatch(
-                    r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", grants[0])):
-                return self.deny(401, "cli_login_required", "请重新授权 CLI。")
-            self.account = store.cli_session(self.cli_challenge, origin, None if pairing else grants[0])
-            if not self.account:
-                return self.deny(401, "cli_login_required", "CLI 未授权或授权已失效。")
-            if pairing:
-                return bridge.write_json(self, 200, self.account)
-            if route == "auth/cli/session" and self.command == "DELETE":
-                result = store.revoke_cli(self.account["user_id"], self.account["grant_id"])
-                return bridge.write_json(self, 200, result)
-            if route.startswith(("admin/", "auth/", "agent/")):
-                return self.deny(403, "cli_scope_denied", "CLI 不可使用此功能。")
-            if self.command != "GET" and self.account["scope"] != "manage":
-                return self.deny(403, "cli_scope_denied", "当前 CLI 授权仅允许读取。")
-            return self.business_api(route)
 
         def admin_runs(self):
             try:
@@ -183,25 +144,121 @@ def handler_for(bridge, store, origin):
                 return self.deny(403, "admin_access_denied", "仅运行管理员可查看全部运行。")
             return bridge.write_json(self, 200, result)
 
+        def skill_device(self, route):
+            if self.command != "POST" or any(h in self.headers for h in ("Cookie", "Authorization", "X-TileSim-Grant")):
+                return self.deny(401, "device_required", "仅支持 Skill 设备请求。")
+            limit = {"skill/install": 2048, "skill/import": 16*1024*1024, "skill/simulate": 262144}[route]
+            size = self.headers.get("Content-Length", "")
+            if (not re.fullmatch("[0-9]{1,8}", size) or not 0 < int(size) <= limit
+                    or self.headers.get_content_type() != "application/json"):
+                return self.deny(400, "invalid_device_request", "请检查请求大小和格式。")
+            raw = self.rfile.read(int(size))
+            if route != "skill/install":
+                identity = skill_sync.authenticate(store, origin, route, self.headers, raw)
+                if not identity:
+                    return self.deny(401, "device_invalid", "设备签名无效，请检查时间或重新下载并安装 Skill。")
+                if route == "skill/simulate":
+                    return self.direct_simulation(identity, raw)
+            try:
+                data = json.loads(raw.decode("utf-8"), parse_constant=bridge.reject_nonfinite_json,
+                                  object_pairs_hook=bridge.operator_execution.reject_duplicate_keys)
+                if route == "skill/install":
+                    if (re.fullmatch(skill_sync.UUID, data["device_id"])
+                            and re.fullmatch("[a-f0-9]{64}", data["ticket"])
+                            and re.fullmatch("[a-f0-9]{64}", data["public_key"])
+                            and re.fullmatch("[a-zA-Z0-9_-]{1,48}", data["agent"])
+                            and skill_devices.bind(store, origin, data["device_id"], data["ticket"],
+                                                   bytes.fromhex(data["public_key"]), data["agent"])):
+                        return bridge.write_json(self, 200, {"bound": True})
+                    return self.deny(401, "ticket_invalid", "安装包已使用、过期或撤销，请重新下载。")
+                if not direct_simulation.slot.acquire(blocking=False):
+                    return self.deny(429, "skill_busy", "请稍后再导入。")
+                try:
+                    result = skill_sync.archive(bridge, store, identity, data)
+                finally:
+                    direct_simulation.slot.release()
+                return bridge.write_json(self, 200, result)
+            except UniqueViolation:
+                return self.deny(409, "skill_duplicate", "重复的设备或运行记录。")
+            except (TypeError, AttributeError, ValueError, KeyError, OverflowError, RecursionError):
+                return self.deny(400, "invalid_skill_request", "安装信息或运行证据不完整。")
+
+        def direct_simulation(self, identity=None, raw=None):
+            if not identity and not trial and os.environ.get("TILESIM_DIRECT_SIMULATION") != "1":
+                return self.deny(404, "direct_unavailable", "本站未启用直接仿真。")
+            if any(key in self.headers for key in ("Cookie", "Authorization", "X-TileSim-Grant", "Idempotency-Key")):
+                return self.deny(400, "unexpected_credentials", "直接仿真无需账号信息或幂等键。")
+            if self.command == "GET":
+                scenario = self.headers.get("X-TileSim-Scenario", "s1_des_example")
+                if scenario not in direct_simulation.SCENARIOS:
+                    return self.deny(400, "unsupported_scenario", "请选择内置推理或 PD 分离示例。")
+                inputs = bridge.SCENARIOS[scenario]
+                return bridge.write_json(self, 200, {
+                    "scenario_id": scenario,
+                    "runtime_trace": bridge.read_json_file(inputs["trace"]),
+                    "topology": bridge.read_json_file(inputs["topology"]),
+                })
+            length = self.headers.get("Content-Length", "")
+            mode = "replay" if identity else self.headers.get("X-TileSim-Mode", "run")
+            if (not re.fullmatch("[0-9]{1,6}", length) or not 0 < int(length) <= 262144
+                    or self.headers.get_content_type() != "application/json"
+                    or mode not in ("run", "replay", "validate")):
+                return self.deny(400, "invalid_run_request", "需要有效的仿真模式和不超过 256 KiB 的 JSON 请求。")
+            if raw is None:
+                raw = self.rfile.read(int(length))
+            if not direct_simulation.slot.acquire(blocking=False):
+                return bridge.write_error(self, 429, "run_capacity_reached", "直接仿真正在运行。", retryable=True)
+            try:
+                try:
+                    request = json.loads(raw.decode("utf-8-sig"), parse_constant=bridge.reject_nonfinite_json,
+                                         object_pairs_hook=bridge.operator_execution.reject_duplicate_keys)
+                    command = direct_simulation.prepare(bridge, request)
+                except bridge.RequestValidationError as error:
+                    return bridge.write_error(self, 400, "invalid_run_request", str(error),
+                                              field_path=error.field_path, retryable=False)
+                except (RecursionError, TypeError, ValueError, OverflowError):
+                    return self.deny(400, "invalid_run_request", "请检查仿真请求的格式和参数。")
+                if mode == "validate":
+                    return bridge.write_json(self, 200, {"valid": True, "submitted": False})
+                if not bridge.public_availability()["execution_ready"]:
+                    return self.deny(503, "backend_unavailable", "仿真引擎未就绪。")
+                try:
+                    response = (direct_simulation.simulate(bridge, command, True, include_inputs=True) if identity
+                                else direct_simulation.simulate(bridge, command, mode == "replay"))
+                    if identity:
+                        skill_sync.archive(bridge, store, identity, response, command)
+                        response["ephemeral"] = False
+                except OverflowError:
+                    return self.deny(422, "result_too_large", "仿真结果超过 16 MiB，请缩小规模。")
+                return bridge.write_json(self, 200, response)
+            except ConnectionError:
+                raise
+            except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                return self.deny(500, "simulation_failed", "无法生成仿真结果。")
+            finally:
+                direct_simulation.slot.release()
+
         def dispatch(self):
             path = urlsplit(self.path).path
             if trial:
                 if self.headers.get_all("Host") != [urlsplit(origin).netloc]:
                     return self.deny(421, "host_denied", "请使用指定的内网地址。")
+            if path == "/api/public/availability" and self.command == "GET":
+                return bridge.write_json(self, HTTPStatus.OK, bridge.public_availability())
             if path in ("/api/downloads/tilesim-toolkit.zip", "/downloads/tilesim-toolkit.zip") and self.command == "GET":
                 if self.headers.get("Origin") and self.headers.get_all("Origin") != [origin]:
                     return self.deny(403, "origin_denied", "请求来源不匹配。")
-                cookies = SimpleCookie(self.headers.get("Cookie", ""))
-                account = store.session(cookies[cookie].value if cookie in cookies else "")
-                if not account or "Authorization" in self.headers:
-                    return self.deny(401, "login_required", "请先登录。")
-                target = bridge.STATIC_ROOT / "downloads" / "tilesim-toolkit.zip"
-                if not target.is_file() or target.resolve() != target:
+                query = urlsplit(self.path).query
+                if query not in ("", "platform=win-x64"):
                     return self.send_error(404)
+                filename = "tilesim-toolkit-win-x64.zip" if query else "tilesim-toolkit.zip"
+                target = bridge.STATIC_ROOT / "downloads" / filename
+                if not target.is_file() or target.resolve() != target:
+                    return self.deny(404, "archive_unavailable", "Toolkit unavailable.")
                 with target.open("rb") as stream:
                     self.send_response(200)
                     self.send_header("Content-Type", "application/zip")
-                    self.send_header("Content-Disposition", 'attachment; filename="tilesim-toolkit.zip"')
+                    self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Content-Length", str(target.stat().st_size))
                     self.end_headers()
@@ -234,20 +291,38 @@ def handler_for(bridge, store, origin):
             if self.headers.get("Origin") and self.headers.get_all("Origin") != [origin]:
                 return self.deny(403, "origin_denied", "请求来源不匹配。")
             route = path[5:]
-            if "Authorization" in self.headers or route == "auth/cli/session":
-                return self.dispatch_cli(route)
+            if route in ("skill/install", "skill/simulate", "skill/import"):
+                return self.skill_device(route)
+            if route == "public/simulate" and self.command in ("GET", "POST"):
+                return self.direct_simulation()
+            if route.startswith("auth/cli/"):
+                return self.deny(410, "cli_retired", "请从 /skill 下载新版 TileSim Skill。")
+            if "Authorization" in self.headers or "X-TileSim-Grant" in self.headers:
+                return self.deny(401, "invalid_session", "Unsupported session.")
             if self.command != "GET" and not self.headers.get("Origin"):
                 return self.deny(403, "origin_denied", "请求来源不匹配。")
             cookies = SimpleCookie(self.headers.get("Cookie", ""))
             self.session_token = cookies[cookie].value if cookie in cookies else ""
-            approval_route = route in ("auth/cli/approve", "auth/cli/revoke")
-            if route.startswith("auth/") and not approval_route:
+            if route.startswith("auth/"):
                 return self.account_api(route[5:])
-            self.account = store.session(self.session_token)
+            probe = (self.command == "GET" and route in ("manifest", "health", "capabilities")
+                     and self.headers.get("X-TileSim-Probe") == "1")
+            self.account = store.session(self.session_token, touch=not probe)
             if not self.account:
                 return self.deny(401, "login_required", "请先登录。")
-            if approval_route:
-                return self.cli_approval(route)
+            if route == "skill/tickets" and self.command == "POST":
+                if self.headers.get("X-TileSim-Account") != self.account["user_id"]:
+                    return self.deny(409, "account_changed", "请刷新页面，确认当前账号。")
+                issued = skill_devices.issue(store, self.account, origin)
+                if not issued:
+                    return self.deny(403, "account_disabled", "请重新登录。")
+                return bridge.write_json(self, 200, issued)
+            if route == "skill/devices" and self.command == "GET":
+                return bridge.write_json(self, 200, {"devices": skill_devices.devices(store, self.account["user_id"], origin)})
+            if self.command == "DELETE" and re.fullmatch("skill/devices/" + skill_sync.UUID, route):
+                if not skill_devices.revoke(store, self.account["user_id"], route.split("/")[-1]):
+                    return self.deny(404, "device_unknown", "设备不存在。")
+                return bridge.write_json(self, 200, {"revoked": True})
             if self.command == "GET" and route == "admin/runs":
                 return self.admin_runs()
             return self.business_api(route)
@@ -284,7 +359,8 @@ def handler_for(bridge, store, origin):
                 bridge._personal_identity.reset(token)
 
         def handle_personal(self):
-            self.account = self.session_cookie = self.stream_run_id = self.cli_challenge = None
+            self.settings_key = None
+            self.account = self.session_cookie = self.stream_run_id = None
             self.response_started = False
             # Use a server-generated ID for both the response and the audit record.
             request_id = uuid.uuid4()
@@ -298,7 +374,7 @@ def handler_for(bridge, store, origin):
                 return
             except AccountError as error:
                 self.deny(error.status, error.code, str(error))
-            except psycopg.Error:
+            except (OSError, psycopg.Error):
                 if self.response_started:
                     self.close_connection = True
                 else:

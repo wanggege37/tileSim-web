@@ -1,1 +1,1 @@
-export { deleteRun, fetchRunHistory, renameRun } from "./queries";
+export { cancelHistoryRun, deleteRun, fetchRunHistory, renameRun } from "./queries";

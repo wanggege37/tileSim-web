@@ -145,26 +145,6 @@ class PersonalAccountHttpTest(unittest.TestCase):
             "overrides": {"private": True}, "stderr_summary": "private"})
         return key
 
-    def cli(self, token, scope="read"):
-        secret = secrets.token_hex(32)
-        challenge = hashlib.sha256(secret.encode("ascii")).hexdigest()
-        headers = {"Authorization": "Bearer tscli_" + secret}
-        path = "/api/auth/cli/session"
-        self.assertEqual(self.request(path, headers=headers)[0], 401)
-        body = {"challenge": challenge, "scope": scope}
-        status, grant, _ = self.request("/api/auth/cli/approve", token=token, method="POST", body=body)
-        self.assertEqual(status, 200)
-        self.assertEqual(set(grant), {"grant_id", "expires_at", "scope"})
-        status, identity, response = self.request(path, headers=headers)
-        self.assertEqual(status, 200)
-        self.assertEqual(identity["grant_id"], grant["grant_id"])
-        self.assertEqual(identity["scope"], scope)
-        self.assertNotIn("can_review_runs", identity)
-        self.assertEqual(response["Cache-Control"], "no-store")
-        self.assertEqual(self.request("/api/runs", headers=headers)[0], 401)
-        headers["X-TileSim-Grant"] = grant["grant_id"]
-        return headers
-
     def configure_loopback_tls(self):
         # Ephemeral test issuer. No change to machine or browser trust stores.
         import datetime
@@ -204,144 +184,44 @@ class PersonalAccountHttpTest(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("cryptography") and os.getenv("TILESIM_TEST_PERSONAL_DIST"),
                          "Requires cryptography and the built personal toolkit")
     def test_cli_https(self):
-        _, token = self.register("scientist")
-        other, _ = self.register("other")
-        self.reserve_sample(other, 11)
-        run_id = self.new_run(token)
-        run_dir = self.root / "runs" / run_id
-        artifact = {"contract_version": "wind_tunnel.run.v1alpha1", "report_id": "run-ok",
-                    "summary": {"run_id": run_id}}
-        (run_dir / "run-result.json").write_bytes(json.dumps(artifact).encode())
-        server.update_run_metadata(run_dir, status="completed")
-        server.runs.clear()
-        folder = Path(self.temp.name).resolve() / "extracted"
-        with zipfile.ZipFile(Path(os.environ["TILESIM_TEST_PERSONAL_DIST"]) / "downloads/tilesim-toolkit.zip") as kit:
-            kit.extractall(folder)
-        cli = folder / "tilesim-cli/tools/tilesim-cli/tilesim.mjs"
-        args = ["node", str(cli), "--base-url", self.origin, "auth", "login"]
+        dist = Path(os.environ["TILESIM_TEST_PERSONAL_DIST"])
+        server.STATIC_ROOT = dist
+        with urllib.request.urlopen(self.base + "/api/downloads/tilesim-toolkit.zip", context=self.tls) as response:
+            self.assertEqual(response.status, 200)
+            self.assertNotIn("Set-Cookie", response.headers)
+            self.assertEqual(response.read(), (dist / "downloads/tilesim-toolkit.zip").read_bytes())
+        self.assertEqual(self.request("/api/runs")[0], 401)
+
+    @unittest.skipUnless(os.name == "nt" and os.getenv("TILESIM_TEST_PERSONAL_DIST"),
+                         "Requires Windows, Edge and a built personal toolkit")
+    def test_windows_skill_download(self):
+        dist = Path(os.environ["TILESIM_TEST_PERSONAL_DIST"]).resolve()
+        if not (dist / "downloads/tilesim-toolkit-win-x64.zip").is_file():
+            self.skipTest("Prepare the Windows toolkit before building")
+        server.STATIC_ROOT = dist
+        self.origin = self.base
+        with mock.patch.dict(os.environ, {"TILESIM_HTTP_TRIAL_ORIGIN": self.origin}):
+            self.httpd.RequestHandlerClass = handler_for(server, self.store, self.origin)
+        path = "/api/downloads/tilesim-toolkit.zip?platform=win-x64"
+        with urllib.request.urlopen(self.base + path) as response:
+            self.assertEqual(response.status, 200)
+            self.assertNotIn("Set-Cookie", response.headers)
+        script = Path(__file__).resolve().parents[1] / "scripts/test-windows-skill.mjs"
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PG", "TILESIM_", "NODE_"))}
-        refused = subprocess.run(args, env=env, capture_output=True, timeout=12)
-        self.assertEqual(refused.returncode, 2)
-        self.assertIn(b"HTTPS certificate", refused.stderr)
-        self.assertNotIn(b"Pairing code", refused.stderr)
-        env["NODE_EXTRA_CA_CERTS"] = str(self.ca)
-        with subprocess.Popen(args, env=env, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE) as child:
-            timer = threading.Timer(25, child.kill)
-            timer.start()
-            try:
-                self.assertIn(b"/skill", child.stderr.readline())
-                line = child.stderr.readline()
-                self.assertTrue(line.startswith(b"Pairing code: "))
-                challenge = line.split()[-1].decode("ascii")
-                self.assertEqual(self.request("/api/auth/cli/approve", method="POST", token=token,
-                    body={"challenge":challenge, "scope":"read"})[0], 200)
-                commands = ("run list\nconfirm\nsite doctor\nrun list\n"
-                            f"artifact get --run-id {run_id} --artifact-id run-result\nexit\n")
-                stdout, stderr = child.communicate(commands.encode(), timeout=15)
-                self.assertEqual(child.returncode, 0)
-                self.assertNotIn(b"tscli_", stdout + stderr)
-                self.assertIn(b"Signed in as scientist (read)", stderr)
-                doctor, listing, downloaded = map(json.loads, stdout.splitlines())
-                self.assertTrue(doctor["schema_current"] and doctor["api_compatible"])
-                self.assertEqual([r["run_id"] for r in listing["runs"]], [run_id])
-                self.assertEqual(downloaded, artifact)
-            finally:
-                timer.cancel()
-                if child.poll() is None:
-                    child.kill()
+        subprocess.run(["node", str(script), self.base], env=env, check=True, timeout=120)
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM tilesim_cli_grants").fetchone()[0], 0)
 
-    def test_cli_scope_and_ownership(self):
-        admin, _ = self.register("reviewer")
-        self.store.set_run_admin(admin["user_id"], grant=True)
-        _, token = self.login("reviewer")
-        student, _ = self.register("other")
-        other_run = self.reserve_sample(student, 1)
-        read, manage = self.cli(token), self.cli(token, "manage")
-        for headers in (read, manage):
-            for route in ("admin/runs", "agent/flows", "auth/session"):
-                self.assertEqual(self.request("/api/" + route, headers=headers)[0], 403)
-            self.assertEqual(self.request("/api/auth/cli/revoke", headers=headers, method="POST")[0], 403)
-            for suffix in ("", "/reports", "/artifacts", "/events", "/files/run-result", "/files/execution-replay"):
-                self.assertEqual(self.request("/api/runs/" + other_run + suffix, headers=headers)[0], 404)
-        for method, suffix in (("POST", "/name"), ("POST", "/cancel"), ("DELETE", "")):
-            self.assertEqual(self.request("/api/runs/" + other_run + suffix, headers=manage, method=method)[0], 404)
-        self.assertEqual(self.request("/api/runs", method="POST", headers=read)[0], 403)
-        status, run, _ = self.request("/api/runs", method="POST",
-            headers={**manage, "Idempotency-Key": "stable-run-key"}, body={"scenario_id": "s1_des_example"})
-        self.assertEqual(status, 202, run)
-        key = run["run_id"]
-        path = "/api/runs/" + key
-        self.assertEqual([r["run_id"] for r in self.request("/api/runs", headers=read)[1]["runs"]], [key])
-        self.assertEqual(self.request(path, method="DELETE", headers=read)[0], 403)
-        self.assertEqual(self.request(path + "/name", method="POST", headers=manage, body={"run_name":"CLI"})[0], 200)
-        run_dir = self.root / "runs" / key
-        (run_dir / "run-result.json").write_text(json.dumps({"contract_version": "wind_tunnel.run.v1alpha1",
-            "report_id": "run-ok", "summary": {"run_id": key}}), encoding="utf8")
-        server.update_run_metadata(run_dir, status="completed")
-        for suffix in ("/reports", "/artifacts", "/files/run-result"):
-            self.assertEqual(self.request(path + suffix, headers=read)[0], 200, suffix)
-        self.store.set_run_admin(admin["user_id"], grant=False)
-        self.assertEqual(self.request(path, headers=manage)[0], 401)
-
-    def test_cli_approval_binding_and_expiration(self):
+    def test_retired_cli(self):
         _, token = self.register("owner")
-        endpoint = "/api/auth/cli/approve"
-        body = {"challenge": secrets.token_hex(32), "scope": "read"}
-        self.assertEqual(self.request("/api/auth/cli/session")[0], 401)
-        self.assertEqual(self.request("/downloads/tilesim-toolkit.zip")[0], 401)
-        self.assertEqual(self.request(endpoint, method="POST", body=body)[0], 401)
-        self.assertEqual(self.request(endpoint, method="POST", token=token, body=body,
-                                      headers={"Origin": "https://invalid.example"})[0], 403)
-        for invalid in ({"scope": "admin"}, {"challenge": "bad"}, {"role": "admin"}):
-            self.assertEqual(self.request(endpoint, method="POST", token=token, body={**body, **invalid})[0], 400)
-        headers = self.cli(token)
+        for action, method in (("approve", "POST"), ("session", "GET"), ("session", "DELETE"), ("revoke", "POST")):
+            status, _, response = self.request("/api/auth/cli/" + action, method=method, token=token)
+            self.assertEqual(status, 410)
+            self.assertNotIn("Set-Cookie", response)
+        self.assertEqual(self.request("/api/runs", token=token, headers={"Authorization": "unsupported"})[0], 401)
+        self.assertEqual(self.request("/api/runs", token=token)[0], 200)
         with self.store.connect() as db:
-            challenge = db.execute("SELECT challenge FROM tilesim_cli_grants").fetchone()[0]
-        self.assertEqual(self.request(endpoint, method="POST", token=token, body={**body, "challenge":challenge})[0], 409)
-        self.assertIsNone(self.store.cli_session(challenge, "https://different.example"))
-        self.assertEqual(self.request("/api/runs", headers=headers, token=token)[0], 401)
-        self.assertEqual(self.request("/api/runs", headers={**headers, "X-TileSim-Grant":str(uuid.uuid4())})[0], 401)
-        with self.store.connect() as db:
-            db.execute("UPDATE tilesim_cli_grants SET expires_at=now()-interval '1 second'")
-        self.assertEqual(self.request("/api/runs", headers=headers)[0], 401)
-        current = self.cli(token)
-        self.request("/api/auth/logout", method="POST", token=token)
-        self.assertEqual(self.request("/api/runs", headers=current)[0], 401)
-
-    def test_cli_follows_browser_idle_limit_and_account_state(self):
-        _, token = self.register("scientist")
-        headers = self.cli(token)
-        with self.store.connect() as db:
-            before = db.execute("SELECT last_seen FROM tilesim_sessions").fetchone()
-        self.assertEqual(self.request("/api/runs", headers=headers)[0], 200)
-        with self.store.connect() as db:
-            self.assertEqual(db.execute("SELECT last_seen FROM tilesim_sessions").fetchone(), before)
-            db.execute("UPDATE tilesim_sessions SET last_seen=now()-interval '31 minutes'")
-        self.assertEqual(self.request("/api/runs", headers=headers)[0], 401)
-        _, token = self.login("scientist")
-        current = self.cli(token)
-        with self.store.connect() as db:
-            db.execute("UPDATE tilesim_users SET enabled=false")
-        self.assertEqual(self.request("/api/runs", headers=current)[0], 401)
-
-    def test_cli_revocation_closes_stream_for_one_owner(self):
-        _, token = self.register("owner")
-        _, other = self.register("other")
-        run_id = self.new_run(token)
-        session, second, unrelated = self.cli(token), self.cli(token), self.cli(other)
-        self.assertEqual(self.request("/api/auth/cli/session", headers=second, method="DELETE")[1], {"revoked": 1})
-        self.assertEqual(self.request("/api/runs", headers=second)[0], 401)
-        request = urllib.request.Request(self.base + f"/api/runs/{run_id}/events", headers=session)
-        with urllib.request.urlopen(request, timeout=5) as response:
-            self.assertIn(b"id: 1", response.readline() + response.readline())
-            self.assertEqual(self.request("/api/auth/cli/revoke", method="POST", token=token)[1], {"revoked": 1})
-            server.update_run_metadata(self.root / "runs" / run_id, status="failed")
-            self.assertNotIn(b"id: 2", response.read())
-        self.assertEqual(self.request("/api/runs", headers=session)[0], 401)
-        self.assertEqual(self.request("/api/runs", headers=unrelated)[0], 200)
+            self.assertEqual(db.execute("SELECT count(*) FROM tilesim_cli_grants").fetchone()[0], 0)
 
     def operator(self, *args, input_text=None):
         result = subprocess.run([*self.launch, *args], input=input_text, capture_output=True,
@@ -364,11 +244,11 @@ class PersonalAccountHttpTest(unittest.TestCase):
         self.store.set_run_admin(user, grant=True)
         _, first = self.login("研究员")
         _, second = self.login("研究员")
-        old_cli = self.cli(first, "manage")
+        old_cli = {"Authorization": "unsupported"}
         run = self.reserve_sample(account, 15)
         request, body = self.reset_pair("研究员")
         self.assertEqual(self.reset(body)[0], 401)
-        self.assertEqual(self.reset(body, headers=old_cli)[0], 403)
+        self.assertEqual(self.reset(body, headers=old_cli)[0], 401)
         self.assertEqual(json.loads(self.operator("lookup-account", "研究员"))["user_id"], user)
         self.assertEqual(self.request("/api/admin/account-audit", token=first)[0], 403)
         self.assertEqual(self.request("/api/admin/disable-account", token=first, method="POST")[0], 403)
@@ -447,7 +327,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
         user = account["user_id"]
         self.store.set_run_admin(user, grant=True)
         _, token = self.login("reviewer")
-        cli = self.cli(token)
+        cli = {"Authorization": "unsupported"}
         run_id = self.new_run(token)
         with self.events(token, run_id) as response:
             self.assertIn(b"id: 1", response.readline() + response.readline())
@@ -516,7 +396,6 @@ class PersonalAccountHttpTest(unittest.TestCase):
                 role("tilesim_http")
                 token, _ = authenticate(self.store, "login", credentials, "")
                 self.assertEqual(self.store.review_runs(token, user, "", "")["runs"][0]["run_id"], key)
-                self.store.approve_cli(user, token, self.origin, secrets.token_hex(32), "read")
                 role("tilesim_account_ops")
                 request, reset = self.reset_pair("scientist")
                 self.store.approve_password_reset(user, request)
@@ -673,22 +552,18 @@ class PersonalAccountHttpTest(unittest.TestCase):
         headers["Cookie"] = cookie.split(";")[0]
         self.assertTrue(headers["Cookie"].startswith("tilesim_http_trial="))
         self.assertEqual(self.request("/api/runs", headers=headers)[0], 200)
-        self.assertEqual(self.request("/api/auth/cli/session", headers=headers)[0], 401)
+        self.assertEqual(self.request("/api/auth/cli/session", headers=headers)[0], 410)
         host = {"Host": headers["Host"]}
-        self.assertEqual(self.request("/api/downloads/tilesim-toolkit.zip", headers=host)[0], 401)
+        status, readiness, _ = self.request("/api/public/availability", headers=host)
+        self.assertEqual(status, 200)
+        self.assertEqual(readiness, {"product": "tilesim", "protocol": 1, "execution_ready": True})
+        self.assertEqual(self.request("/api/health", headers=host)[0], 401)
+        self.assertEqual(self.request("/api/downloads/tilesim-toolkit.zip", headers=host)[0], 404)
         self.assertEqual(self.request("/api/downloads/tilesim-toolkit.zip",
             headers={**headers, "Origin": "http://10.1.2.4:5175"})[0], 403)
-        key = secrets.token_hex(32)
-        body = {"challenge": hashlib.sha256(key.encode()).hexdigest(), "scope": "read"}
-        status, grant, _ = self.request("/api/auth/cli/approve", method="POST", body=body, headers=headers)
-        self.assertEqual(status, 200)
-        cli = {**host, "Authorization": "Bearer tscli_" + key}
-        self.assertEqual(self.request("/api/auth/cli/session", headers=cli)[0], 200)
-        cli["X-TileSim-Grant"] = grant["grant_id"]
-        self.assertEqual(self.request("/api/runs", headers=cli)[0], 200)
-        self.assertEqual(self.request("/api/runs", method="POST", headers=cli)[0], 403)
-        self.assertEqual(self.request("/api/admin/runs", headers=cli)[0], 403)
-        self.assertEqual(self.request("/api/agent/harness", headers=cli)[0], 403)
+        cli = {**host, "Authorization": "unsupported"}
+        self.assertEqual(self.request("/api/auth/cli/approve", method="POST", headers=headers)[0], 410)
+        self.assertEqual(self.request("/api/runs", headers=cli)[0], 401)
         self.assertEqual(self.request("/api/auth/logout", method="POST",
                                       headers={**headers, "Origin": "http://10.1.2.4:5175"})[0], 403)
         self.assertIn("Max-Age=0", self.request("/api/auth/logout", method="POST", headers=headers)[2]["Set-Cookie"])
@@ -800,6 +675,19 @@ class PersonalAccountHttpTest(unittest.TestCase):
             for table in ("tilesim_users", "tilesim_workspaces", "tilesim_sessions"):
                 self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 1)
 
+    def test_version_probes_do_not_keep_an_idle_session_alive(self):
+        _, token = self.register("idle-probe")
+        headers = {"X-TileSim-Probe": "1"}
+        with self.store.connect() as db:
+            db.execute("UPDATE tilesim_sessions SET last_seen=now()-interval '25 minutes'")
+        for route in ("health", "manifest", "capabilities"):
+            self.assertEqual(self.request("/api/"+route, token=token, headers=headers)[0], 200)
+        with self.store.connect() as db:
+            self.assertTrue(db.execute("SELECT last_seen < now()-interval '24 minutes' FROM tilesim_sessions").fetchone()[0])
+            db.execute("UPDATE tilesim_sessions SET last_seen=now()-interval '31 minutes'")
+        self.assertEqual(self.request("/api/health", token=token, headers=headers)[0], 401)
+        self.assertEqual(self.request("/api/runs", token=token)[0], 401)
+
     def test_logout_login_and_expiry(self):
         account, token = self.register("student")
         status, _, headers = self.request("/api/auth/logout", method="POST", token=token)
@@ -836,7 +724,6 @@ class PersonalAccountHttpTest(unittest.TestCase):
         self.assertEqual(self.request("/api/auth/session", token=remembered)[1], account)
         run_id = self.reserve_sample(account, 9)
         self.assertTrue(self.store.stream_allowed(remembered, run_id))
-        self.assertIsNotNone(self.store.approve_cli(account["user_id"], remembered, self.origin, secrets.token_hex(32), "read"))
         with self.store.connect() as db:
             db.execute("UPDATE tilesim_sessions SET issued_at=now()-interval '7 days' WHERE remembered")
         self.assertFalse(self.store.stream_allowed(remembered, run_id))
@@ -848,6 +735,7 @@ class PersonalAccountHttpTest(unittest.TestCase):
         account, token = self.register("existing")
         run_id = self.reserve_sample(account, 8)
         with self.store.connect() as db:
+            db.execute("DROP TABLE tilesim_skill_requests, tilesim_skill_devices")
             db.execute("ALTER TABLE tilesim_sessions DROP COLUMN remembered")
             db.execute("UPDATE tilesim_installation SET revision=5")
         self.assertTrue(self.store.upgrade_sessions(self.root, self.static))
@@ -858,11 +746,123 @@ class PersonalAccountHttpTest(unittest.TestCase):
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT remembered FROM tilesim_sessions").fetchone(), (False,))
 
+    @mock.patch.dict(os.environ, TILESIM_DIRECT_SIMULATION="1")
+    def test_direct_simulation(self):
+        from services import direct_simulation
+
+        url = "/api/public/simulate"
+        request = {"scenario_id": "s1_des_example", "overrides": {"runtime": {"max_batch_size": 4}}}
+
+        def submit(body=request, **headers):
+            return self.request(url, method="POST", headers=headers, body=body)
+
+        self.assertEqual(self.request(url)[0], 200)
+        self.assertEqual(submit(Origin="https://other.example")[0], 403)
+        self.assertEqual(submit(Cookie="unused=1")[0], 400)
+        self.assertEqual(submit(Authorization="unused")[0], 400)
+        for field in ("execution_input", "trace_package_id", "design_space_candidates", "user_id"):
+            self.assertEqual(submit({**request, field: "unsupported"})[0], 400)
+        self.assertEqual(submit({"scenario_id": "tilelang_source_example"})[0], 400)
+        self.assertEqual(submit({"scenario_id": []})[0], 400)
+        with direct_simulation.slot:
+            self.assertEqual(submit()[0], 429)
+        folders = []
+
+        def execute(run_id, *args, **kwargs):
+            folders.append(kwargs["runs_root"])
+            kwargs["runs"][run_id].update(status="failed", failure_code="cli_timeout", stderr="private stderr")
+
+        with mock.patch.object(direct_simulation.execution, "execute_run", side_effect=execute) as runner:
+            self.assertEqual(submit(**{"X-TileSim-Mode": "validate"})[1], {"valid": True, "submitted": False})
+            runner.assert_not_called()
+            status, output, headers = submit()
+            runner.assert_called_once()
+        self.assertEqual(status, 200)
+        self.assertNotIn("Set-Cookie", headers)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertTrue(output["ephemeral"])
+        self.assertEqual(output["run"]["failure_code"], "cli_timeout")
+        self.assertNotIn("private stderr", json.dumps(output))
+        self.assertFalse(folders[0].exists())
+        self.assertNotIn(output["run"]["run_id"], server.runs)
+        self.assertEqual(self.request("/api/runs")[0], 401)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tilesim_runs").fetchone(), (0,))
+
+    @mock.patch.dict(os.environ, TILESIM_DIRECT_SIMULATION="0")
+    def test_assistant_storage_is_bound_to_login(self):
+        owner, token = self.register("assistant-a")
+        other, second = self.register("assistant-b")
+        headers = {"X-TileSim-Account": owner["user_id"], "X-TileSim-Settings-Salt": "a" * 32}
+        def session(value):
+            return self.request("/api/auth/session", token=value, headers=headers)
+        self.assertEqual(session("")[0], 401)
+        self.assertEqual(session(second)[0], 409)
+        status, payload, response = session(token)
+        self.assertEqual((status, payload), (200, owner))
+        name = "X-TileSim-Settings-Key"
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertRegex(response[name], r"^[a-f0-9]{64}$")
+        self.assertEqual(response[name], session(token)[2][name])
+        self.assertNotIn(name, self.request("/api/auth/session", token=token)[2])
+        headers["X-TileSim-Account"] = other["user_id"]
+        self.assertNotEqual(response[name], session(second)[2][name])
+
+    def test_skill_ownership_and_revocation(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from services import direct_simulation
+        account, owner = self.register("skill-owner")
+        _, other = self.register("skill-other")
+        issue = "/api/skill/tickets"
+        headers = {"X-TileSim-Account": account["user_id"]}
+        self.assertEqual(self.request(issue, method="POST", headers=headers, token=other)[0], 409)
+        status, ticket, _ = self.request(issue, method="POST", headers=headers, token=owner)
+        self.assertEqual(status, 200)
+        device = ticket["device_id"]
+        key = Ed25519PrivateKey.generate()
+        install = dict(ticket, agent="workbuddy", public_key=key.public_key().public_bytes_raw().hex())
+        for expected in (200, 401):
+            self.assertEqual(self.request("/api/skill/install", method="POST", body=install)[0], expected)
+        self.assertEqual(self.request("/api/skill/devices", token=other)[1]["devices"], [])
+        path = "/api/skill/devices/" + device
+        self.assertEqual(self.request(path, method="DELETE", token=other)[0], 404)
+        body = {"scenario_id": "s1_des_example"}
+
+        def signed():
+            stamp, nonce = str(int(time.time())), str(uuid.uuid4())
+            digest = hashlib.sha256(json.dumps(body).encode()).hexdigest()
+            data = "\n".join([self.origin, "skill/simulate", device, stamp, nonce, digest])
+            return {"X-TileSim-Device": ".".join([device, stamp, nonce, key.sign(data.encode()).hex()])}
+
+        def submit(headers, payload=body):
+            return self.request("/api/skill/simulate", method="POST", body=payload, headers=headers)
+
+        signature = signed()
+        self.assertEqual(submit(signature, {})[0], 401)
+        self.assertEqual(self.request("/api/runs", headers=signature)[0], 401)
+        run = dict(run_id="run-direct-" + uuid.uuid4().hex, status="failed", scenario_id="s1_des_example",
+                   fidelity_policy="des", run_name="Example", created_at=server.now())
+        with mock.patch.object(direct_simulation, "simulate", return_value={"run": run, "ephemeral": True}) as simulate:
+            self.assertEqual(submit(signature)[0], 200)
+            self.assertEqual(submit(signature)[0], 401)
+            self.assertEqual(self.request("/api/runs", token=owner)[1]["runs"][0]["run_id"], run["run_id"])
+            self.assertEqual(self.request("/api/runs", token=other)[1]["runs"], [])
+            self.assertEqual(self.request(path, method="DELETE", token=owner)[0], 200)
+            self.assertEqual(submit(signed())[0], 401)
+            simulate.assert_called_once()
+
     def test_anonymous_openapi_operations(self):
         # Contract-wide coverage against the in-process personal handler and a disposable installation.
         spec = json.loads((Path(__file__).parent / "contracts" / "openapi.json").read_text(encoding="utf8"))
         _, reset = self.reset_pair("test")
         exceptions = {
+            ("GET", "/public/availability"): (200, None),
+            ("GET", "/downloads/tilesim-toolkit.zip"): (404, None),
+            ("GET", "/public/simulate"): (404, None),
+            ("POST", "/public/simulate"): (404, {}),
+            ("POST", "/skill/install"): (400, {}),
+            ("POST", "/skill/simulate"): (401, {}),
+            ("POST", "/skill/import"): (401, {}),
             ("POST", "/auth/login"): (400, {}),
             ("POST", "/auth/register"): (400, {}),
             ("POST", "/auth/reset-password"): (401, reset),
@@ -880,7 +880,10 @@ class PersonalAccountHttpTest(unittest.TestCase):
                     status, payload, response = self.request("/api" + resource, method=method, body=body)
                     self.assertEqual(status, expected)
                     self.assertEqual(response["Cache-Control"], "no-store")
-                    if expected == 200:
+                    if path == "/public/availability":
+                        self.assertEqual(payload, {"product": "tilesim", "protocol": 1, "execution_ready": True})
+                        self.assertNotIn("Set-Cookie", response)
+                    elif expected == 200:
                         self.assertEqual(payload, {"logged_out": True})
                         self.assertIn("Max-Age=0", response["Set-Cookie"])
                     else:
@@ -1013,7 +1016,6 @@ class PersonalAccountHttpTest(unittest.TestCase):
                             "workspace_id": account["workspace_id"], "idempotency_key": "deleted-key"})
         self.assertTrue(self.store.delete(account, "run-deleted"))
         self.store.set_run_admin(other["user_id"], grant=True)
-        self.cli(token)
         pending, _ = self.register("pending")
         request, _ = self.reset_pair("pending")
         self.store.approve_password_reset(pending["user_id"], request)

@@ -3,8 +3,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
+import { runtimeFiles, windowsArchive } from "./prepare-toolkit-runtime.mjs";
 
 export const toolkitPath = "downloads/tilesim-toolkit.zip";
+const windowsPath = "downloads/tilesim-toolkit-win-x64.zip";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const requireFromRoot = createRequire(new URL("../package.json", import.meta.url));
 
@@ -34,7 +36,7 @@ async function packageManifest(name, requireFrom) {
   throw new Error(`Cannot locate the package manifest for ${name}`);
 }
 
-export async function createToolkitZip() {
+export async function createToolkitZip(windowsZip) {
   const files = Object.create(null);
   const runtimePackages = new Map();
   async function addDependency(name, requireFrom) {
@@ -51,8 +53,18 @@ export async function createToolkitZip() {
   }
 
   await addDirectory(files, path.join(root, "tools/tilesim-toolkit"), "");
+  // cmd.exe can misread UTF-8 batch files with LF after a code page change.
+  files["install.cmd"] = Buffer.from(files["install.cmd"].toString("utf8").replace(/\r?\n/g, "\r\n"));
   await addDirectory(files, path.join(root, "skills/tilesim-cli"), "tilesim-cli");
-  for (const name of ["tilesim.mjs", "login.mjs", "run-summary.mjs", "json-pointer.mjs", "commands.generated.json"]) {
+  for (const name of [
+    "tilesim.mjs",
+    "local-history.mjs",
+    "site.mjs",
+    "device.mjs",
+    "run-summary.mjs",
+    "json-pointer.mjs",
+    "commands.generated.json",
+  ]) {
     files[`tilesim-cli/tools/tilesim-cli/${name}`] = await readFile(path.join(root, "tools/tilesim-cli", name));
   }
   await addDirectory(
@@ -62,26 +74,36 @@ export async function createToolkitZip() {
     (name) => name.endsWith(".schema.json"),
   );
   for (const name of ["ajv", "lossless-json"]) await addDependency(name, requireFromRoot);
-  return zipSync(files);
+  if (windowsZip) Object.assign(files, runtimeFiles(await readFile(windowsZip)));
+  return zipSync(files, { level: 3 });
 }
 
 export function tilesimToolkit() {
+  const archive = windowsArchive();
+  const packages = [[toolkitPath, undefined]];
+  if (archive) packages.push([windowsPath, archive]);
   return {
     name: "tilesim-toolkit-download",
+    transformIndexHtml() {
+      return archive ? [{ tag: "meta", attrs: { name: "tilesim-toolkit", content: "win-x64" }, injectTo: "head" }] : [];
+    },
     configureServer(server) {
-      server.middlewares.use(`/${toolkitPath}`, async (_request, response, next) => {
-        try {
-          const zip = await createToolkitZip();
-          response.setHeader("Content-Type", "application/zip");
-          response.setHeader("Content-Disposition", 'attachment; filename="tilesim-toolkit.zip"');
-          response.end(zip);
-        } catch (error) {
-          next(error);
-        }
-      });
+      for (const [fileName, runtime] of packages) {
+        server.middlewares.use("/" + fileName, async (_request, response, next) => {
+          try {
+            const zip = await createToolkitZip(runtime);
+            response.setHeader("Content-Type", "application/zip");
+            response.setHeader("Content-Disposition", 'attachment; filename="' + path.basename(fileName) + '"');
+            response.end(zip);
+          } catch (error) {
+            next(error);
+          }
+        });
+      }
     },
     async generateBundle() {
-      this.emitFile({ type: "asset", fileName: toolkitPath, source: await createToolkitZip() });
+      for (const [fileName, runtime] of packages)
+        this.emitFile({ type: "asset", fileName, source: await createToolkitZip(runtime) });
     },
   };
 }

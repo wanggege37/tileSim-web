@@ -46,7 +46,10 @@ function metricValue(run: AssistantSummary, metric: (typeof metrics)[number]) {
     <div v-for="(run, index) in runs" :key="run.run_id" class="identity">
       <b v-if="comparing">{{ index ? "B" : "A" }}</b>
       <div>
-        <strong>{{ display(run.run_name || run.scenario_id || "仿真运行") }}</strong>
+        <strong
+          >{{ display(run.run_name || run.scenario_id || "仿真运行")
+          }}<small v-if="run.backend_revision"> · {{ run.backend_revision.slice(0, 10) }}</small></strong
+        >
         <small>{{ run.run_id }}</small>
       </div>
       <span>{{ label(run.status) }}</span>

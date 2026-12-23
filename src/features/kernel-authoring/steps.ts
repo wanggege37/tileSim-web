@@ -349,9 +349,7 @@ export function alignTilelangSourceArguments(document: Document, runtimeText: st
     const phase = original.phase === "decode" ? "decode" : "prefill";
     const phaseRows = requests.filter((row) => row.phase === "request" || row.phase === phase);
     const tokenValues = [
-      ...new Set(
-        phaseRows.map((row) => integerValue(phase === "decode" ? row.decode_tokens : row.prompt_tokens, 1)),
-      ),
+      ...new Set(phaseRows.map((row) => integerValue(phase === "decode" ? row.decode_tokens : row.prompt_tokens, 1))),
     ];
     const kernels = tokenValues.length ? tokenValues : [1];
     for (const [variantIndex, tokens] of kernels.entries()) {
@@ -417,6 +415,23 @@ function sourceTextOf(kernel: Record<string, unknown> | undefined): string {
   return typeof text === "string" ? text.trim() : "";
 }
 
+export const memorySelector = "prefill/norm_qkv";
+export function matchesMemoryRequest(runtime: string) {
+  const rows = readRequests(runtime);
+  return (
+    rows.length === 1 &&
+    rows[0]?.model_id === "cpu-dense-2layer" &&
+    Number(rows[0].prompt_tokens) === 8 &&
+    Number(rows[0].tp_degree ?? 1) === 1
+  );
+}
+export function stripUnboundMemory(kernel: Document) {
+  for (const [key, row] of Object.entries(kernel.operations) as [string, Document][]) {
+    if (key !== memorySelector && row.strategy) delete row.strategy.memory_preset;
+  }
+  if (!kernel.operations[memorySelector]?.strategy?.memory_preset) delete kernel.layered_memory_timing_enabled;
+}
+
 export function bindExecutionDocument(
   document: Document,
   mode: ReplacementMode,
@@ -437,6 +452,7 @@ export function bindExecutionDocument(
       operations[key] = current[key] ? clone(current[key]) : clone(template);
     }
     next.kernel_execution.operations = operations;
+    stripUnboundMemory(next.kernel_execution);
   } else if (mode === "tilelang_source") {
     const current = (next.tilelang_kernels || []) as Array<Record<string, unknown>>;
     const exampleKernel = (example?.tilelang_kernels as Array<Record<string, unknown>> | undefined)?.[0];

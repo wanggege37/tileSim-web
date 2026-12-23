@@ -86,3 +86,64 @@ describe("experiment idempotency state", () => {
     wrapper.unmount();
   });
 });
+
+describe("experiment revision safety", () => {
+  afterEach(() => {
+    dashboard.state.bridge.connected = false;
+    dashboard.state.bridge.checking = true;
+    dashboard.state.bridge.manifest = null;
+    sessionStorage.clear();
+  });
+
+  it("preserves edited documents when the schema changes and blocks stale submission", async () => {
+    dashboard.state.bridge.manifest = { schema_set_revision: "sha256:v1" } as never;
+    const wrapper = mount(ExperimentView);
+    const editor = wrapper.findComponent({ name: "ExperimentInputPanel" });
+    editor.vm.$emit("update:runtimeJson", '{"edited": true}');
+    await flushPromises();
+    dashboard.state.bridge.manifest = { schema_set_revision: "sha256:v2" } as never;
+    await flushPromises();
+    expect(editor.props("runtimeJson")).toBe('{"edited": true}');
+    expect(editor.props("draftStale")).toBe(true);
+    expect(wrapper.get("button.run-submit").attributes("disabled")).toBeDefined();
+    wrapper.unmount();
+  });
+
+  it("never replaces an edited draft when a scenario disappears under the same schema", async () => {
+    const catalog = dashboard.state.catalog;
+    const original = catalog.scenarios;
+    catalog.scenarios = [{ scenario_id: "s1_des_example" }];
+    dashboard.state.bridge.manifest = { schema_set_revision: "sha256:v1" } as never;
+    const wrapper = mount(ExperimentView);
+    try {
+      const editor = wrapper.findComponent({ name: "ExperimentInputPanel" });
+      editor.vm.$emit("update:runtimeJson", '{"draft":true}');
+      await flushPromises();
+      catalog.scenarios = [{ scenario_id: "pd_disaggregation_example" }];
+      await flushPromises();
+      expect(editor.props("runtimeJson")).toBe('{"draft":true}');
+      expect(editor.props("draftStale")).toBe(true);
+      expect(wrapper.get("button.run-submit").attributes("disabled")).toBeDefined();
+    } finally {
+      wrapper.unmount();
+      catalog.scenarios = original;
+    }
+  });
+
+  it("does not create or allocate a retry key if the pre-submit probe fails", async () => {
+    const fetch = vi.fn().mockResolvedValue(errorResponse(503, true));
+    vi.stubGlobal("fetch", fetch);
+    dashboard.state.bridge.manifest = { schema_set_revision: "sha256:v1" } as never;
+    dashboard.state.bridge.connected = true;
+    dashboard.state.bridge.checking = false;
+    const wrapper = mount(ExperimentView);
+    await wrapper.get(".experiment-identity-panel input").setValue("working copy");
+    await wrapper.get("button.run-submit").trigger("click");
+    await flushPromises();
+    expect(fetch.mock.calls.some(([path]) => path.endsWith("/health"))).toBe(true);
+    expect(fetch.mock.calls.some(([path]) => path.endsWith("/runs"))).toBe(false);
+    expect(dashboard.state.experimentSubmission.idempotencyKey).toBe("");
+    expect((wrapper.get(".experiment-identity-panel input").element as HTMLInputElement).value).toBe("working copy");
+    wrapper.unmount();
+  });
+});

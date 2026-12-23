@@ -24,8 +24,8 @@ export function apiRoots(): string[] {
   return ["http://127.0.0.1:5173/api", "/api"];
 }
 
-export async function parseResponse<T>(response: Response): Promise<T> {
-  if (import.meta.env.MODE === "personal" && response.status === 401) window.location.replace("/");
+export async function parseResponse<T>(response: Response, redirectOnExpiry = true): Promise<T> {
+  if (redirectOnExpiry && import.meta.env.MODE === "personal" && response.status === 401) window.location.replace("/");
   const contentType = response.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
     throw new BridgeApiError(t("本地服务返回了非 JSON 响应（HTTP {status}）。", { status: response.status }), {
@@ -60,14 +60,14 @@ export async function parseResponse<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, options: RequestInit = {}, redirectOnExpiry = true): Promise<T> {
   const method = String(options.method || "GET").toUpperCase();
   const roots = method === "GET" ? apiRoots() : apiRoots().slice(0, 1);
   let lastError: unknown;
   for (const root of roots) {
     try {
       const response = await fetch(`${root}${path}`, { cache: "no-store", ...options });
-      return await parseResponse<T>(response);
+      return await parseResponse<T>(response, redirectOnExpiry);
     } catch (error) {
       if (error instanceof BridgeApiError) throw error;
       lastError = error;

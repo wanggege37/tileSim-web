@@ -788,6 +788,42 @@ describe("structured input panel", () => {
     expect(wrapper.find(".topology-direct-canvas").exists()).toBe(false);
   });
 
+  it("routes binding errors to expanded fabric settings and keeps raw JSON in its own tab", () => {
+    const { wrapper } = mountPanel({
+      withFabric: true,
+      fieldPath: "/custom_inputs/topology/topology/module_bindings/0/override_params/latency_us",
+    });
+    expect(wrapper.get('[role="tab"][data-module="fabric"]').attributes("aria-selected")).toBe("true");
+    expect(wrapper.get(".fabric-models").attributes("open")).toBeDefined();
+    expect(wrapper.find(".topology-editor__json").exists()).toBe(false);
+    expect(wrapper.get('[data-input-path$="/override_params/latency_us"] input').attributes("aria-invalid")).toBe(
+      "true",
+    );
+  });
+
+  it("keeps conflicting link values untouched until the user applies a bulk edit", async () => {
+    const custom = JSON.parse(JSON.stringify(topology));
+    custom.topology.links[0].bandwidth_gbps = 80;
+    const { wrapper, panel } = mountPanel({ withFabric: true, topology: JSON.stringify(custom) });
+    await openModule(wrapper, "fabric");
+    const control = wrapper.get('[data-field-path$="/scale_up_bandwidth_gbps"] input');
+    expect(control.attributes("placeholder")).toBe("多种取值");
+    expect(panel().emitted("update:topologyJson")).toBeUndefined();
+    await control.setValue("125");
+    const graph = JSON.parse(panel().emitted("update:topologyJson")?.at(-1)?.[0] as string).topology;
+    expect(graph.links[0].bandwidth_gbps).toBe(125);
+    expect(graph.module_bindings[0].override_params.bandwidth_gbps).toBe(125);
+  });
+
+  it("disables bulk edits when there is no corresponding network model", async () => {
+    const { wrapper } = mountPanel({
+      withFabric: true,
+      topology: JSON.stringify({ topology: { ...topology.topology, module_bindings: [] } }),
+    });
+    await openModule(wrapper, "fabric");
+    expect(wrapper.get('[data-field-path$="/scale_up_bandwidth_gbps"] input').attributes("disabled")).toBeDefined();
+  });
+
   it("opens the existing topology JSON field for a dangling reference and preserves both drafts", async () => {
     const broken = structuredClone(topology);
     broken.topology.domains[0].member_devices.push("absent-gpu");

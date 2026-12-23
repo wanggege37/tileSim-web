@@ -46,6 +46,41 @@ async function chooseMode(wrapper: Awaited<ReturnType<typeof panel>>, source: st
   await flushPromises();
 }
 describe("operator authoring modes", () => {
+  it("binds the preset to QKV only and resets it on incompatible inputs", async () => {
+    const w = await panel("available", {
+      modes: { kernel_strategy: { status: "available", reason: "test", layered_memory_preset: "cpu-prefill-qkv-v1" } },
+    });
+    await chooseMode(w, "kernel_strategy");
+    const kernel = () => (w.emitted("change")!.at(-1)![0] as typeof fixture.examples.kernel_strategy).kernel_execution;
+    expect(kernel()).not.toHaveProperty("layered_memory_timing_enabled");
+    await w.get(".memory-options select").setValue("cold");
+    expect(kernel()).toHaveProperty("layered_memory_timing_enabled", false);
+    await w.get(".memory-options input").setValue(true);
+    await w.get(".memory-options select").setValue("warm");
+    expect(kernel()).toHaveProperty("layered_memory_timing_enabled", true);
+    expect(kernel().operations["prefill/norm_qkv"].strategy).toHaveProperty("memory_preset", "warm");
+    await w
+      .findAll("button")
+      .find((b) => b.text() === "复制策略")!
+      .trigger("click");
+    expect(Object.values(kernel().operations)[1].strategy).not.toHaveProperty("memory_preset");
+    expect(w.find(".memory-options").exists()).toBe(false);
+    await w.setProps({
+      runtimeJson: JSON.stringify({
+        ...fixture.custom_inputs.runtime_trace,
+        requests: [{ ...fixture.custom_inputs.runtime_trace.requests[0], prompt_tokens: 16 }],
+      }),
+    });
+    expect(kernel()).not.toHaveProperty("layered_memory_timing_enabled");
+    expect(kernel().operations["prefill/norm_qkv"].strategy).not.toHaveProperty("memory_preset");
+    w.unmount();
+  });
+  it("hides memory presets on older deployments", async () => {
+    const w = await panel();
+    await chooseMode(w, "kernel_strategy");
+    expect(w.find(".memory-options").exists()).toBe(false);
+    w.unmount();
+  });
   it("rejects a descriptor for another backend deployment", async () => {
     const w = await panel("available", {
       backend_identity: { source_revision: "native-fixture", deployment_ref: "different" },

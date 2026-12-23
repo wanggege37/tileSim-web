@@ -11,6 +11,7 @@
     "tilesim": "./tools/tilesim-cli/tilesim.mjs"
   },
   "scripts": {
+    "toolkit:windows": "node scripts/prepare-toolkit-runtime.mjs",
     "build:personal": "vite build --mode personal --outDir runtime/personal-dist",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
@@ -48,6 +49,7 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.31.0",
+    "@noble/ciphers": "2.1.1",
     "@tanstack/vue-query": "5.87.1",
     "@tauri-apps/api": "2.11.1",
     "echarts": "6.1.0",

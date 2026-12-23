@@ -21,6 +21,8 @@ const fragment = {
   completion_time_ps: "9007199254740999",
   attributes: {
     kernel_view: "expanded",
+    kernel_memory_timing: "layered_bandwidth",
+    kernel_cache_state: "warm",
     kernel_timing_evidence: "modeled_synchronized_waves_not_measured_cta_timing",
     tp_rank: "1",
     output_admission_policy: "safe_window_v1",
@@ -105,6 +107,8 @@ describe("reported operator evidence", () => {
     await w.get("tbody button").trigger("click");
     const detail = w.get('[aria-label="执行片段详情"]');
     expect(detail.text()).toContain("reported-source-sha");
+    expect(detail.text()).toContain("layered_bandwidth");
+    expect(detail.text()).toContain("warm");
     expect(detail.text()).toContain("安全窗口");
     expect(detail.text()).toContain("buffer_capacity_bytes::rank1/output");
     expect(detail.text()).toContain("建模同步波次，不是实测线程块时序");
@@ -123,7 +127,16 @@ describe("reported operator evidence", () => {
       run_id: "run-test",
       evidence: {
         resource_operations: [
-          { ...fragment, operation_id: "micro", fragment_id: "micro", attributes: { ...fragment.attributes, kernel_view: "source_operations", source_operator_instance: "layer_0::attention_output" } },
+          {
+            ...fragment,
+            operation_id: "micro",
+            fragment_id: "micro",
+            attributes: {
+              ...fragment.attributes,
+              kernel_view: "source_operations",
+              source_operator_instance: "layer_0::attention_output",
+            },
+          },
           {
             ...fragment,
             operation_id: "step",

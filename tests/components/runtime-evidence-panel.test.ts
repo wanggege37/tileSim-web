@@ -47,7 +47,178 @@ function panel(artifactManifest: ArtifactManifestResponse | null = manifest()) {
   });
 }
 
+function clientFixture(changes: Record<string, unknown> = {}) {
+  const artifacts = manifest("runtime-requests");
+  artifacts.artifacts.push({
+    ...artifacts.artifacts[0],
+    artifact_id: "client-delivery",
+    file_name: "client-delivery.json",
+    sha256: "d".repeat(64),
+  });
+  const requests = ["empty", "delayed", "one"].map((request_id) => ({
+    request_id,
+    arrived: true,
+    arrival_time_ps: 0,
+    admitted: true,
+    admit_time_ps: 0,
+    first_batch_issue_time_ps: 0,
+    batch_issue_count: 1,
+    has_first_token_time: true,
+    first_token_time_ps: 10,
+    completed: true,
+    completion_time_ps: 20,
+  }));
+  const client = {
+    run_id: "run-evidence",
+    schema_version: "tilesim.bridge.client_delivery.v1",
+    source: "synthetic_prediction",
+    clock_origin: "engine_simulation",
+    runtime_sha256: { "runtime-requests": hash },
+    requests: requests
+      .map(({ request_id }) => ({
+        request_id,
+        first_chunk_ps: request_id === "one" ? 40 : 15,
+        first_visible_ps: request_id === "empty" ? null : 40,
+        last_delivery_ps: 40,
+        ttft_ps: request_id === "empty" ? null : 40,
+        has_tpot_sample: request_id === "delayed",
+        tpot_ps: request_id === "delayed" ? 0 : null,
+        end_to_end_latency_ps: 40,
+      }))
+      .reverse(),
+    ...changes,
+  };
+  fetchVerifiedArtifact.mockResolvedValueOnce({ requests }).mockResolvedValueOnce(client);
+  return panel(artifacts);
+}
+
 describe("runtime evidence panel", () => {
+  it("joins by request ID on a shared clock, retaining empty text, zero TPOT and missing samples", async () => {
+    const wrapper = clientFixture();
+    expect(fetchVerifiedArtifact).not.toHaveBeenCalled();
+    await wrapper.get(".runtime-evidence-controls > button").trigger("click");
+    await flushPromises();
+    expect(fetchVerifiedArtifact).toHaveBeenCalledTimes(2);
+    await wrapper.get(".request-toggle").trigger("click");
+    expect(wrapper.get(".client-track").text()).toContain("无可见文本");
+    expect(wrapper.get(".client-track").text()).not.toContain("首文本延迟");
+    expect(wrapper.get(".engine-rail:not(.client-rail) i:last-child").attributes("style")).toBe("left: 50%;");
+    expect(wrapper.get(".client-rail i:last-child").attributes("style")).toBe("left: 100%;");
+    await wrapper.findAll(".request-toggle")[1].trigger("click");
+    expect(wrapper.get(".client-track").text()).toContain("TPOT 0 ps");
+    expect(wrapper.get(".client-track").text()).toContain("首文本延迟 40 ps");
+    await wrapper.findAll(".request-toggle")[2].trigger("click");
+    expect(wrapper.get(".client-track").text()).not.toContain("TPOT");
+    expect(wrapper.findAll(".client-rail i")).toHaveLength(1);
+    expect(fetchVerifiedArtifact).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps independent clocks separate", async () => {
+    const wrapper = clientFixture({ clock_origin: "unrelated" });
+    await wrapper.get(".runtime-evidence-controls > button").trigger("click");
+    await flushPromises();
+    await wrapper.get(".request-toggle").trigger("click");
+    expect(wrapper.get(".client-track").text()).toContain("无法对齐时钟");
+    expect(wrapper.find(".client-rail").exists()).toBe(false);
+    expect(wrapper.get(".client-track").text()).toContain("末次交付40");
+  });
+
+  it.each([{ run_id: "other" }, { runtime_sha256: {} }, { requests: [] }, { source: "unknown" }])(
+    "retains engine data for an invalid delivery binding %o",
+    async (changes) => {
+      const wrapper = clientFixture(changes);
+      await wrapper.get(".runtime-evidence-controls > button").trigger("click");
+      await flushPromises();
+      await wrapper.get(".request-toggle").trigger("click");
+      expect(wrapper.find(".client-track").exists()).toBe(false);
+      expect(wrapper.get(".engine-timeline").text()).toContain("引擎首个 Token10");
+      expect(wrapper.get(".engine-timeline").text()).toContain("交付证据校验失败");
+    },
+  );
+
+  it("keeps simultaneous engine milestones exact and clears the expanded row on a run change", async () => {
+    fetchVerifiedArtifact.mockResolvedValue({
+      requests: [
+        {
+          request_id: "r0",
+          arrived: true,
+          arrival_time_ps: "9007199254740993",
+          admitted: true,
+          admit_time_ps: "9007199254740993",
+          batch_issue_count: 1,
+          first_batch_issue_time_ps: "9007199254740994",
+          has_first_token_time: true,
+          first_token_time_ps: "9007199254740995",
+          completed: true,
+          completion_time_ps: "9007199254740995",
+        },
+      ],
+    });
+    const wrapper = panel(manifest("runtime-requests"));
+    await wrapper.get("select").setValue("runtime-requests");
+    await wrapper.get(".runtime-evidence-controls > button").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".engine-timeline").exists()).toBe(false);
+    await wrapper.get(".request-toggle").trigger("click");
+    expect(wrapper.findAll(".engine-rail i").map((node) => node.attributes("style"))).toEqual([
+      "left: 0%;",
+      "left: 50%;",
+      "left: 100%;",
+    ]);
+    expect(wrapper.get(".engine-timeline").text()).toContain("同刻事件");
+    expect(wrapper.get(".engine-timeline").text()).toContain("9007199254740995");
+    expect(wrapper.get(".engine-timeline").text()).toContain("客户端");
+    await wrapper.setProps({ runId: "run-other" });
+    expect(wrapper.find(".engine-timeline").exists()).toBe(false);
+  });
+
+  it("does not plot invalid placeholders, rejected requests or reversed intervals as valid durations", async () => {
+    fetchVerifiedArtifact.mockResolvedValue({
+      requests: [
+        {
+          request_id: "r1",
+          arrived: true,
+          arrival_time_ps: 0,
+          admitted: false,
+          admit_time_ps: 0,
+          rejected: true,
+          reject_reason: "capacity",
+          batch_issue_count: 0,
+          first_batch_issue_time_ps: 0,
+          has_first_token_time: false,
+          first_token_time_ps: 55,
+          completed: false,
+          completion_time_ps: 0,
+        },
+        {
+          request_id: "r2",
+          arrived: true,
+          arrival_time_ps: "18446744073709551615",
+          completed: true,
+          completion_time_ps: 2,
+        },
+      ],
+    });
+    const wrapper = panel(manifest("runtime-requests"));
+    await wrapper.get("select").setValue("runtime-requests");
+    await wrapper.get(".runtime-evidence-controls > button").trigger("click");
+    await flushPromises();
+    await wrapper.findAll(".request-toggle")[0].trigger("click");
+    expect(wrapper.findAll(".engine-timeline dd").map((x) => x.text())).toEqual([
+      "0",
+      "未报告",
+      "未报告",
+      "未报告",
+      "未报告",
+    ]);
+    expect(wrapper.get(".engine-timeline").text()).toContain("capacity");
+    await wrapper.findAll(".request-toggle")[1].trigger("click");
+    expect(wrapper.findAll(".engine-timeline")).toHaveLength(1);
+    expect(wrapper.get(".engine-timeline").text()).toContain("时间顺序不一致");
+    expect(wrapper.get(".engine-timeline").text()).toContain("18446744073709551615");
+    expect(wrapper.find(".engine-rail").exists()).toBe(false);
+  });
+
   it("reads only on request, pages backend events, and retains exact uint64 text", async () => {
     fetchVerifiedArtifact.mockResolvedValue({
       schema_version: "tilesim.s1_runtime_event_trace.v1",

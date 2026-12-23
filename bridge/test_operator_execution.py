@@ -192,6 +192,57 @@ class OperatorContractTest(unittest.TestCase):
         with self.assertRaises(RequestValidationError):
             json.loads('{"prefill/norm_qkv":{},"prefill/norm_qkv":{}}', object_pairs_hook=operators.reject_duplicate_keys)
 
+    def memory_input(self):
+        value = copy.deepcopy(self.examples["kernel_strategy"])
+        kernel = value["kernel_execution"]
+        kernel["layered_memory_timing_enabled"] = True
+        strategy = kernel["operations"]["prefill/norm_qkv"]["strategy"]
+        strategy.update(shared_bytes=16384, memory_preset="cold")
+        return value
+
+    def test_only_reviewed_memory_tables_are_expanded(self):
+        value = self.memory_input()
+        kernel = value["kernel_execution"]
+        strategy = kernel["operations"]["prefill/norm_qkv"]["strategy"]
+        for state in ("cold", "warm"):
+            strategy["memory_preset"] = state
+            prepared = operators.prepare(self.validate(value).execution_input, ROOT)
+            self.assertEqual(prepared["input"], value)
+            emitted = prepared["dense_execution"]["kernel_execution"]["operations"]["prefill/norm_qkv"]["strategy"]
+            self.assertNotIn("memory_preset", emitted)
+            self.assertEqual(emitted["layered_memory"]["cache_state"], state)
+            self.assertEqual(len(emitted["layered_memory"]["waves"]), 3)
+        strategy["threads"] = 64
+        with self.assertRaises(RequestValidationError):
+            operators.prepare(value, ROOT)
+        strategy.update(threads=128, layered_memory={})
+        with self.assertRaises(RequestValidationError):
+            self.validate(value)
+        del strategy["layered_memory"]
+        kernel["operations"]["decode/norm_qkv"] = kernel["operations"]["prefill/norm_qkv"]
+        with self.assertRaises(RequestValidationError):
+            self.validate(value)
+        del strategy["memory_preset"]
+        with self.assertRaises(RequestValidationError):
+            self.validate(value)
+
+    def test_memory_shape_and_evidence_cannot_silently_fall_back(self):
+        value = self.memory_input()
+        self.custom["runtime_trace"]["requests"][0]["prompt_tokens"] = 9
+        with self.assertRaises(RequestValidationError):
+            self.validate(value)
+        attrs = dict(kernel_strategy="explicit", execution_phase="prefill", operation_kind="layer_0::norm_qkv")
+        report = {"operations": [dict(attributes=attrs)]}
+        def error():
+            return operators.consumption_error(report, "kernel_strategy", value)
+        self.assertIsNotNone(error())
+        attrs.update(kernel_memory_timing="layered_bandwidth", kernel_cache_state="warm")
+        self.assertIsNotNone(error())
+        attrs.update(kernel_cache_state="cold")
+        self.assertIsNone(error())
+        value["kernel_execution"]["layered_memory_timing_enabled"] = False
+        self.assertIsNotNone(error())
+
     def test_partial_consumption_is_not_success(self):
         report={"resources":[{"attributes":{"kernel_strategy":"explicit","execution_phase":"prefill","operation_kind":"layer_0::norm_qkv"}}]}
         value=copy.deepcopy(self.examples['kernel_strategy'])

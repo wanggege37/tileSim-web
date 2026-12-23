@@ -700,14 +700,22 @@ def _validate_request_attribution(value: dict, run_id: str, path: Path) -> None:
             rows = resolve_json_pointer(value, "/" + prefix)
         except KeyError:
             _contract_error("Attribution evidence collection is absent.", "/" + prefix)
-        # Explicit operator execution may be device-only (for example TP1).
+        # Operator runs and verified workloads can be device-only (for example TP1).
         # Empty network collections are then backend facts, not missing data.
         operator_device_only = False
         if prefix in {"evidence/network_demands", "evidence/fabric/timeline"}:
             try:
-                snapshot = json.loads((path.parent / "input-execution.json").read_bytes())
+                workload = path.parent / "workload-evidence.json"
+                if workload.exists():
+                    snapshot = json.loads(workload.read_bytes())
+                    verified = (snapshot.get("schema_version") == "tilesim.bridge.workload_evidence.v1"
+                                and snapshot.get("execution", {}).get("fabric_records") == 0
+                                and external.get("system_summary", {}).get("fabric_record_count") == 0)
+                else:
+                    snapshot = json.loads((path.parent / "input-execution.json").read_bytes())
+                    verified = snapshot.get("schema_version") == "tilesim.bridge.execution_input_snapshot.v1"
                 operator_device_only = (
-                    snapshot.get("schema_version") == "tilesim.bridge.execution_input_snapshot.v1"
+                    verified
                     and snapshot.get("run_id") == run_id
                     and not evidence.get("network_demands")
                     and evidence.get("fabric", {}).get("timeline") == []
@@ -865,6 +873,15 @@ def inspect_artifact(run_id: str, path: Path, definition: dict) -> dict:
             "tilesim.s1_runtime_request_summaries.v1", "tilesim.s1_runtime_analysis.v1",
         }:
             _validate_runtime_evidence(value, schema_identity)
+        elif schema_identity == "tilesim.bridge.client_delivery.v1":
+            try:
+                workload = json.loads((path.parent / "workload-evidence.json").read_bytes())
+                if (workload["run_id"] != run_id
+                        or workload["resource"]["delivery_profile"] != value["profile_id"]
+                        or workload["client_delivery_sha256"] != hashlib.sha256(body).hexdigest()):
+                    _contract_error("Client delivery differs from registered workload.", "/profile_id")
+            except (OSError, KeyError, TypeError, json.JSONDecodeError):
+                _contract_error("Missing client delivery binding.", "/profile_id")
         elif schema_identity == "tilesim.request_attribution.v1":
             _validate_request_attribution(value, run_id, path)
         elif schema_identity == "tilesim.execution_replay.v1":

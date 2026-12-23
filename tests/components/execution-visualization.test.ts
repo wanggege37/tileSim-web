@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, onMounted, onUnmounted, type PropType } from "vue";
 import ExecutionVisualizationPanel from "../../src/features/execution-inspector/components/ExecutionVisualizationPanel.vue";
 import type { LayerVisualization } from "../../src/features/execution-inspector/model/types";
@@ -14,6 +14,11 @@ import { chartOption } from "../../src/features/execution-inspector/charts/chart
 import type { DesignCandidate } from "../../src/contracts/report-model";
 
 enableAutoUnmount(afterEach);
+// The async chart wrapper can still be importing ECharts after its panel unmounts.
+// Keep the DOM available until that import finishes.
+afterAll(async () => {
+  await vi.dynamicImportSettled();
+});
 afterEach(() => setLocale("zh-CN"));
 
 describe("execution visualization panel", () => {

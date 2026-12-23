@@ -5,10 +5,10 @@ import { generatedBridgeClient } from "./client";
 
 export const SUPPORTED_BRIDGE_API_VERSION = "tilesim.bridge.api.v1";
 
-export async function getApiManifest(): Promise<ApiManifestResponse> {
+export async function getApiManifest(client = generatedBridgeClient): Promise<ApiManifestResponse> {
   let manifest: ApiManifestResponse;
   try {
-    manifest = await generatedBridgeClient.manifest();
+    manifest = await client.manifest();
   } catch (error) {
     if (error instanceof BridgeApiError && error.status === 404) {
       return {

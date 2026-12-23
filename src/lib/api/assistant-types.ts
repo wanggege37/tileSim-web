@@ -25,7 +25,20 @@ export interface ProviderModel {
   name: string;
 }
 
+export const visualMetrics = [
+  "end_to_end_latency_us",
+  "throughput_requests_per_second",
+  "complete_events",
+  "fabric_record_count",
+] as const;
+export type VisualMetric = (typeof visualMetrics)[number];
+export interface AssistantVisualSpec {
+  kind: "table" | "bar" | "line";
+  metric: VisualMetric;
+  runs: AssistantSummary[];
+}
 export interface AssistantEvidence {
+  visual?: AssistantVisualSpec;
   source?: { run_id: string; artifact_id: string; sha256: string; pointer: string };
   reports?: AssistantSummary[];
   recent?: ApiRun[];

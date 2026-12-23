@@ -17,3 +17,4 @@ output/
 __pycache__/
 *.pyc
 /启动TileSim工作台.exe
+/tmp/

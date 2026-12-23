@@ -32,6 +32,7 @@ export interface StructuredReportContext {
   bundle: ReportBundle;
   inputs: RunInputs;
   runId: string | null;
+  backendRevision?: string;
   runName: string;
   artifactManifest: ArtifactManifestResponse | null;
   selectedRequestId: string | null;
@@ -125,6 +126,7 @@ export interface StructuredPerformanceReport {
   report_identity: {
     run_id: string | null;
     run_name: string;
+    backend_revision?: string;
     trace_name: string | null;
     run_status: string | null;
     modeled_range: string | null;
@@ -379,6 +381,7 @@ export function buildStructuredPerformanceReport(context: StructuredReportContex
     report_identity: {
       run_id: context.runId,
       run_name: context.runName,
+      ...(context.backendRevision ? { backend_revision: context.backendRevision } : {}),
       trace_name: runSummary?.trace_name || null,
       run_status: bundle.run?.status || null,
       modeled_range: runSummary?.range_label || null,

@@ -1,17 +1,46 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { GitCompareArrows, Pencil, RefreshCw, Search, Trash2, X } from "@lucide/vue";
+import { cancelHistoryRun } from "../features/run-history";
 import ComparisonPanel from "../components/ComparisonPanel.vue";
 import EmptyState from "../components/EmptyState.vue";
 import ModalDialog from "../components/ModalDialog.vue";
 import StatusPill from "../components/StatusPill.vue";
 import { formatDate, formatNumber, statusLabel } from "../lib/format";
 import { useDashboard } from "../store/dashboard";
+import { backendVersion } from "../lib/run-version";
 import { useI18n } from "../i18n";
 
 const { state, filteredRuns, loadHistory, openRun, toggleComparison, clearComparisons, renameRun, deleteRun, notify } =
   useDashboard();
 const { t } = useI18n();
+const cancelling = ref("");
+const cancelKeys = new Map();
+async function cancelActiveRun(id) {
+  if (cancelling.value || !window.confirm(t("确认取消这次运行？"))) return;
+  cancelling.value = id;
+  try {
+    const identity = state.bridge.identity?.cancel_backend_identity;
+    const revision = state.bridge.manifest?.schema_set_revision;
+    if (!identity || !revision) return;
+    const binding = JSON.stringify([id, identity, revision]);
+    const key =
+      cancelKeys.get(binding) ??
+      Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+    cancelKeys.set(binding, key);
+    const status = await cancelHistoryRun(id, identity, revision, key);
+    cancelKeys.delete(binding);
+    if (status === "confirmed_cancelled") notify(t("已确认取消运行"), "positive");
+    else if (status === "already_terminal") notify(t("该运行已结束。"), "info");
+    else if (status === "cancel_unknown") notify(t("取消尚未确认，请查看运行状态。"), "info");
+    else notify(t("取消请求未被接受。"), "danger");
+  } catch (error) {
+    notify(error.message, "danger");
+  } finally {
+    cancelling.value = "";
+    await loadHistory({ refresh: true, quiet: true });
+  }
+}
 const renameTarget = ref(null);
 const renameValue = ref("");
 const deleteTarget = ref(null);
@@ -43,7 +72,27 @@ const historyPending = computed(() => state.history.loading || (state.bridge.che
 watch([() => state.history.query, selectedStatus], () => {
   requestedPage.value = 1;
 });
-const inputModeLabels = { json: "JSON 输入", controls: "表单配置", legacy: "旧版输入" };
+let refreshTimer;
+function refreshSkillHistory() {
+  if (!document.hidden && !historyPending.value) void loadHistory({ quiet: true, refresh: true });
+}
+onMounted(() => {
+  if (import.meta.env.MODE !== "personal") return;
+  refreshTimer = setInterval(refreshSkillHistory, 10000);
+  document.addEventListener("visibilitychange", refreshSkillHistory);
+});
+onUnmounted(() => {
+  clearInterval(refreshTimer);
+  document.removeEventListener("visibilitychange", refreshSkillHistory);
+});
+const inputModeLabels = {
+  workload: "已登记工作负载",
+  skill: "Skill 同步",
+  skill_import: "本机导入（未验证来源）",
+  json: "JSON 输入",
+  controls: "表单配置",
+  legacy: "旧版输入",
+};
 
 function inputModeLabel(value) {
   return t(inputModeLabels[value] || value || "旧版输入");
@@ -171,7 +220,7 @@ async function submitDelete() {
               <td>
                 <button class="run-main" :disabled="run.status !== 'completed'" @click="openRun(run.run_id)">
                   <strong>{{ run.run_name || t("未命名实验") }}</strong
-                  ><small>{{ run.run_id }}</small></button
+                  ><small>{{ run.run_id }} · {{ backendVersion(run).slice(0, 10) || t("版本未知") }}</small></button
                 ><time class="run-created" :datetime="run.created_at">{{ formatDate(run.created_at) }}</time>
               </td>
               <td>
@@ -187,6 +236,19 @@ async function submitDelete() {
               </td>
               <td>
                 <div class="run-actions" data-help-anchor="history-compare">
+                  <button
+                    v-if="
+                      run.status === 'running' &&
+                      state.bridge.identity?.cancel_backend_identity &&
+                      state.bridge.manifest?.schema_set_revision
+                    "
+                    type="button"
+                    class="button button--secondary button--small"
+                    :disabled="!!cancelling"
+                    @click="cancelActiveRun(run.run_id)"
+                  >
+                    {{ t("取消本次运行") }}
+                  </button>
                   <button class="icon-button" :title="t('重命名')" @click="beginRename(run)">
                     <Pencil :size="16" /></button
                   ><button

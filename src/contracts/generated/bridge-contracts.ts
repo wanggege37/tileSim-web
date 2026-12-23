@@ -1,6 +1,6 @@
 // Generated from bridge/contracts OpenAPI and JSON Schema. Do not edit by hand.
 
-export const BRIDGE_SCHEMA_SET_REVISION = "sha256:9b893176ea2a76e2cf5c4303c09e5f740ae924d521567d437ae390906aa047b8";
+export const BRIDGE_SCHEMA_SET_REVISION = "sha256:321ad15abd0648ce2a137cc90227263f63a56ab4a8c2363db7cf59738aae911f";
 
 export type CreateRunRequest = {
   [k: string]: unknown;
@@ -18,6 +18,10 @@ export type CreateRunRequest = {
   overrides?: TileSimControlledS0S1S6RunOverrides;
   custom_inputs?: ControlledCustomInputsForTheHostedS1ToS6Path;
   design_space_candidates?: StrictS6OnlyDesignSpaceCandidateManifest | StrictS6OnlyDesignSpaceCandidateManifestV2;
+  workload_intake?: {
+    preview_id: string;
+    input_sha256: string;
+  };
   trace_package_id?: string;
   execution_input?: ExecutionInput;
 };
@@ -1045,6 +1049,13 @@ export interface ControlledPreMaterializationS6TopologyRequestInput {
       override_params?: {
         bandwidth_gbps?: number;
         latency_us?: number;
+        contention_scope?: "domain" | "directed_link" | "endpoint_port";
+        disabled_link_id?: string;
+        offline_endpoint?: string;
+        outage_link_id?: string;
+        outage_begin_ps?: string;
+        outage_end_ps?: string;
+        outage_timeout_ps?: string;
         queue_factor?: number;
         oversubscription_factor?: number;
       };
@@ -1348,10 +1359,12 @@ export interface Kernel {
     registers_per_unit: number;
     threads_per_block: number;
   };
+  layered_memory_timing_enabled?: boolean;
   operations: {
     [k: string]: {
       view: "aggregate" | "expanded";
       strategy: {
+        memory_preset?: "cold" | "warm";
         implementation_id: string;
         source: "declared" | "compiler_metadata" | "launch_observation";
         dtype: "fp16" | "bf16" | "fp32";
@@ -2271,7 +2284,7 @@ export interface ApiRun {
   run_id: string;
   run_name?: string | null;
   status?: "preparing" | "running" | "completed" | "failed" | "cancelled" | "incomplete";
-  input_mode?: "controls" | "json" | "trace_package" | "legacy";
+  input_mode?: "controls" | "json" | "trace_package" | "workload" | "legacy";
   created_at?: string;
   finished_at?: string;
   scenario_id?: string;
@@ -2563,6 +2576,15 @@ export interface RequestMetric {
    * A JSON integer that MUST be parsed and retained losslessly; JavaScript Number is not a conforming representation.
    */
   network_wait_ps?: bigint;
+  network_backpressure_is_alias?: boolean;
+  /**
+   * A JSON integer that MUST be parsed and retained losslessly; JavaScript Number is not a conforming representation.
+   */
+  noncollective_network_wait_ps?: bigint;
+  /**
+   * A JSON integer that MUST be parsed and retained losslessly; JavaScript Number is not a conforming representation.
+   */
+  network_wait_overlap_ps?: bigint;
   /**
    * A JSON integer that MUST be parsed and retained losslessly; JavaScript Number is not a conforming representation.
    */
@@ -4980,6 +5002,7 @@ export interface OperatorExecutionDescriptor {
   };
   modes: {
     kernel_strategy: {
+      layered_memory_preset?: "cpu-prefill-qkv-v1";
       status: "available" | "unavailable" | "not_covered" | "unsupported_schema";
       reason: string;
     };
@@ -5421,36 +5444,15 @@ export interface PersonalAccountResponse {
   can_review_runs: boolean;
 }
 
-export interface CliApprovalRequest {
-  challenge: string;
-  scope: "read" | "manage";
-}
-
-export interface CliApprovalResponse {
-  grant_id: string;
-  scope: "read" | "manage";
-  expires_at: string;
-}
-
-export interface CliSessionResponse {
-  grant_id: string;
-  scope: "read" | "manage";
-  expires_at: string;
-  user_id: string;
-  username: string;
-  workspace_id: string;
-}
-
-export interface CliRevocationResponse {
-  revoked: number;
-}
-
 export interface LogoutPersonalAccountResponse {
   logged_out: true;
   [k: string]: unknown;
 }
 
 export interface HealthResponse {
+  cancel_backend_identity?: {
+    [k: string]: unknown;
+  };
   versions_match?: boolean;
   execution_ready?: boolean;
   cli_available?: boolean;
@@ -5481,6 +5483,9 @@ export interface CatalogResponse {
 }
 
 export interface CapabilitiesResponse {
+  workload_intake?: boolean;
+  experiment_preview?: boolean;
+  routed_contention?: boolean;
   schema_version: "tilesim.runtime_capabilities.v1";
   default_gpu_participation_mode: string;
   cycle_scope: string;
@@ -5539,6 +5544,170 @@ export interface RenameRunResponse {
 export interface DeleteRunResponse {
   run_id: string;
   deleted: true;
+}
+
+export interface WorkloadCatalog {
+  items: {
+    resource_id: string;
+    label: string;
+    sha256: string;
+    bytes: number;
+    request_count: number;
+    model_id: string;
+    kind?: "workload" | "synthetic" | "canonical" | "package" | "empirical";
+    seed?: string;
+    physical_run_id?: string;
+    online_scheduling?: boolean;
+    delivery_profile?: string;
+    eligible_records?: number;
+    scenario?: string;
+    hardware_catalog?: {
+      id: string;
+      memory_bytes: number;
+      bandwidth_GBps: number;
+      float16: number;
+      bfloat16: number;
+    }[];
+    catalog_sha256?: string;
+    copy_bandwidth_GBps?: number;
+    launch_overhead_ps?: number;
+    recovery_profile?: {
+      requests: string[];
+      participants: string[];
+      standby_device: string;
+      checkpoints: number[];
+      detection_ps: number;
+      attempt_ps: number;
+      backoff_ps: number;
+      timeout_ps: number;
+      max_attempts: number;
+      pause_ps: number;
+    };
+  }[];
+}
+
+export interface WorkloadPreviewRequest {
+  online_policy?: {
+    scheduler: "native" | "fair" | "mixed";
+    max_active_requests: 1 | 2;
+    max_batch_size: 1 | 2;
+    max_batch_tokens: 16 | 24 | 32;
+    kv_capacity_tokens: 32 | 64;
+    incremental_kv: boolean;
+  };
+  resource_id: string;
+  sha256: string;
+  hardware?: {
+    dtype: "float16" | "bfloat16";
+    /**
+     * @minItems 1
+     * @maxItems 2
+     */
+    devices: [string] | [string, string];
+    reserve_gb: number;
+  };
+  recovery?: {
+    request_id: string;
+    after_output_tokens: 1 | 2;
+    mode: "retain" | "recompute" | "first" | "retry";
+    failed_device?: string;
+  };
+}
+
+export interface WorkloadPreview {
+  online_policy?: {
+    scheduler: "native" | "fair" | "mixed";
+    max_active_requests: 1 | 2;
+    max_batch_size: 1 | 2;
+    max_batch_tokens: 16 | 24 | 32;
+    kv_capacity_tokens: 32 | 64;
+    incremental_kv: boolean;
+  };
+  preview_id: string;
+  input_sha256: string;
+  expires_at: number;
+  schema_set_revision: string;
+  resource: {
+    resource_id: string;
+    label: string;
+    sha256: string;
+    bytes: number;
+    request_count: number;
+    model_id: string;
+    kind?: "workload" | "synthetic" | "canonical" | "package" | "empirical";
+    seed?: string;
+    physical_run_id?: string;
+    online_scheduling?: boolean;
+    delivery_profile?: string;
+    eligible_records?: number;
+    scenario?: string;
+    hardware_catalog?: {
+      id: string;
+      memory_bytes: number;
+      bandwidth_GBps: number;
+      float16: number;
+      bfloat16: number;
+    }[];
+    catalog_sha256?: string;
+    copy_bandwidth_GBps?: number;
+    launch_overhead_ps?: number;
+    recovery_profile?: {
+      requests: string[];
+      participants: string[];
+      standby_device: string;
+      checkpoints: number[];
+      detection_ps: number;
+      attempt_ps: number;
+      backoff_ps: number;
+      timeout_ps: number;
+      max_attempts: number;
+      pause_ps: number;
+    };
+  };
+  hardware?: {
+    dtype: "float16" | "bfloat16";
+    /**
+     * @minItems 1
+     * @maxItems 2
+     */
+    devices: [string] | [string, string];
+    reserve_gb: number;
+  };
+  recovery?: {
+    request_id: string;
+    after_output_tokens: 1 | 2;
+    mode: "retain" | "recompute" | "first" | "retry";
+    failed_device?: string;
+  };
+}
+
+export interface CancelRunRequest {
+  run_id: string;
+  backend_identity: {
+    [k: string]: unknown;
+  };
+  schema_set_revision: string;
+  request_digest?: string;
+}
+
+export interface ExperimentPreviewResponse {
+  schema_set_revision: string;
+  backend_identity: {
+    [k: string]: unknown;
+  };
+  input_sha256: string;
+  domains: {
+    domain_id: string;
+    module_binding: string;
+    links: {
+      [k: string]: unknown;
+    }[];
+    override_params: {
+      [k: string]: unknown;
+    };
+    [k: string]: unknown;
+  }[];
+  [k: string]: unknown;
 }
 
 export interface CancelRunResponse {

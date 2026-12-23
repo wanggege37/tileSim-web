@@ -22,6 +22,57 @@ class RuntimeEvidenceContractTests(unittest.TestCase):
         self.definition = server.JSON_ARTIFACT_DEFINITIONS["runtime-events"]
         self.path = self.directory / self.definition["file_name"]
 
+    def test_stream_delivery_requires_matching_runtime_rows_and_profile(self):
+        from services.client_delivery import project_delivery
+
+        requests = [dict(request_id="r", decode_tokens=2, arrival_time_ps=0)]
+        profile = dict(schema_version="tilesim.stream_delivery.v1", profile_id="synthetic-stream-v1",
+                       transport_ps=1, client_service_ps=0, chunks={"r": [dict(tokens=2, visible=True)]})
+        engine = dict(request_id="r", arrival_time_ps=0, first_token_time_ps=1, completion_time_ps=2,
+                      arrived=True, completed=True, has_first_token_time=True)
+        summary = dict(run_id=self.run_id, requests=[engine])
+        row = dict(request_id="r", first_chunk_ps=3, first_visible_ps=3, token_delivery_ps=[3, 3],
+                   ttft_ps=3, end_to_end_latency_ps=3, has_tpot_sample=True, tpot_ps=0,
+                   chunks=[dict(tokens=2, visible=True, flush_ps=2, delivery_ps=3)])
+        source = dict(schema_version="tilesim.stream_delivery_result.v1", profile_id=profile["profile_id"],
+                      requests=[row], scope="test")
+
+        def project(analysis=summary, digest=None):
+            data = json.dumps(source).encode()
+            receipt = dict(path="client_delivery.json", profile=profile["profile_id"], scope="test",
+                           sha256=digest or hashlib.sha256(data).hexdigest())
+            files = {"runtime-requests.json": json.dumps(summary).encode(),
+                     "runtime-analysis.json": json.dumps(analysis).encode(), "client_delivery.json": data}
+            return project_delivery(self.run_id, requests, profile, receipt, files.__getitem__)
+
+        public = project()
+        self.assertEqual(json.loads(public)["requests"][0]["tpot_ps"], 0)
+        with self.assertRaises(ValueError):
+            project(digest="0"*64)
+        with self.assertRaises(ValueError):
+            project(dict(summary, requests=[dict(engine, request_id="other")]))
+        with self.assertRaises(ValueError):
+            project(dict(summary, run_id="other"))
+        row["first_visible_ps"] = 1
+        with self.assertRaises(ValueError):
+            project()
+        row["first_visible_ps"] = 3
+        row["chunks"][0]["visible"] = False
+        with self.assertRaises(ValueError):
+            project()
+        definition = server.JSON_ARTIFACT_DEFINITIONS["client-delivery"]
+        path = self.directory / definition["file_name"]
+        path.write_bytes(public)
+        with self.assertRaises(runs.ArtifactContractError):
+            runs.inspect_artifact(self.run_id, path, definition)
+        proof = dict(run_id=self.run_id, resource=dict(delivery_profile=profile["profile_id"]),
+                     client_delivery_sha256=hashlib.sha256(public).hexdigest())
+        (self.directory / "workload-evidence.json").write_text(json.dumps(proof))
+        self.assertEqual(runs.inspect_artifact(self.run_id, path, definition)["content_status"], "ready")
+        path.write_bytes(public + b" ")
+        with self.assertRaises(runs.ArtifactContractError):
+            runs.inspect_artifact(self.run_id, path, definition)
+
     def test_schema_revision_is_derived_once_and_manifest_bound(self):
         from contracts.schema_set import compute_schema_set_revision
         self.assertEqual(compute_schema_set_revision(server.CONTRACT_ROOT), server.SCHEMA_SET_REVISION)

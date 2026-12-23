@@ -49,6 +49,19 @@ class LocalAssistantTest(unittest.TestCase):
 
 
 class AssistantToolsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_display_chart_reads_ordered_reports_only(self):
+        events = []
+        rows = [dict(run_id=rid, status="completed", report={"complete_events": i}) for i, rid in enumerate(["a", "b"])]
+        with patch.object(claude_tools, "cli", side_effect=rows) as cli:
+            args = dict(command="display.chart", run_ids=["a", "b"], chart="line", metric="complete_events")
+            await claude_tools.invoke_cli(Path("."), 5174, lambda name, data: events.append(data), args)
+            self.assertEqual(events[-1]["visual"], {"kind": "line", "metric": "complete_events", "runs": rows})
+            self.assertTrue(all(call.args[2] == "run.summary" for call in cli.call_args_list))
+            args["run_ids"] = ["a", "a"]
+            await claude_tools.invoke_cli(Path("."), 5174, lambda name, data: events.append(data), args)
+            self.assertEqual(events[-1]["state"], "failed")
+            self.assertEqual(cli.call_count, 2)
+
     async def test_model_tools_emit_only_compact_evidence_for_cards(self):
         events = []
         runs = [{'run_id': 'run-a', 'report': {'complete_events': 0}}, {'run_id': 'run-b', 'report': None}]

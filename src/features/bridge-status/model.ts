@@ -33,3 +33,34 @@ export function buildBridgeStatusPresentation(health: HealthResponse, legacyApi:
     detail,
   };
 }
+
+export function bridgeVersionKey(
+  health: HealthResponse | null,
+  schemaSetRevision: string | undefined,
+  capabilities: unknown,
+): string {
+  return stableValue([
+    health?.source_revision,
+    health?.build_revision,
+    health?.source_state_digest,
+    health?.build_state_digest,
+    health?.deployment_ref,
+    health?.execution_ready,
+    health?.versions_match,
+    health?.cli_available,
+    schemaSetRevision,
+    capabilities,
+  ]);
+}
+
+function stableValue(value: unknown): string {
+  if (typeof value === "bigint") return value.toString() + "n";
+  if (Array.isArray(value)) return `[${value.map(stableValue).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    return `{${Object.entries(value)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableValue(item)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+}

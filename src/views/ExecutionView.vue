@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { WorkloadEvidence } from "../features/run-evidence";
 import { reportLabel } from "../lib/subsystem-labels";
 import {
   ArrowRight,
@@ -40,6 +41,7 @@ import { useDashboard } from "../store/dashboard";
 import type { ExecutionStage } from "../contracts/report-model";
 import { isLosslessInteger, losslessIntegerToBigInt } from "../contracts/lossless-json";
 import type { LayerId } from "../features/execution-inspector";
+import { backendVersion } from "../lib/run-version";
 import { useI18n } from "../i18n";
 import ArtifactEvidenceLink from "../components/ArtifactEvidenceLink.vue";
 import { useEvidenceSelectionStore } from "../stores/evidence-selection";
@@ -197,6 +199,7 @@ async function exportStructuredReport() {
       inputs: state.inputs,
       runId: state.runId,
       runName: state.runName,
+      backendRevision: backendVersion(state.history.runs.find((run) => run.run_id === state.runId)),
       artifactManifest: state.artifactManifest,
       selectedRequestId: selectedEvidenceRequestId.value,
     });
@@ -265,6 +268,17 @@ async function exportInterpretationReport() {
     action-to="/experiment"
   />
   <div v-else class="view-stack execution-view">
+    <WorkloadEvidence
+      v-if="state.runId && state.artifactManifest?.artifacts?.some((row) => row.artifact_id === 'workload-evidence')"
+      :run-id="state.runId"
+      :manifest="state.artifactManifest"
+      :backend="backendVersion(state.history.runs.find((row) => row.run_id === state.runId))"
+      :identity="(state.bridge.identity && evidenceAgentBackendIdentity(state.bridge.identity)) || 'unknown'"
+    >
+      <template #evidence-link="{ source, label }">
+        <ArtifactEvidenceLink :source-path="source" :label="label" />
+      </template>
+    </WorkloadEvidence>
     <section class="panel execution-map-panel">
       <header class="panel-header panel-header--row">
         <div>

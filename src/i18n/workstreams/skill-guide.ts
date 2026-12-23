@@ -1,4 +1,39 @@
 export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
+  "仿真会自动保存到账号 {name} 的运行记录。每份包限安装一次，30 分钟内有效，请勿转发给他人。":
+    "Runs are saved to {name}. Install within 30 minutes. Each package works once. Keep it private.",
+  管理已绑定的设备和待安装的包: "Manage devices and pending installs",
+  "操作失败，请刷新后重试。": "Refresh the page and try again.",
+  "暂无设备或待安装的包。": "No devices or pending installs.",
+  待安装: "Pending installation",
+  撤销: "Revoke",
+  "Skill 同步": "Synced from Skill",
+  "本机导入（未验证来源）": "Local import (unverified source)",
+  "下载 Skill 包": "Download skill package",
+  "把下载的 ZIP 直接发给你常用的 Agent，说「帮我安装或更新 TileSim Skill」。":
+    "Send the ZIP to your agent and say “Install or update the TileSim skill.”",
+  "已生成 tilesim-skill.zip，直接把它发给 Agent 即可。": "Send tilesim-skill.zip directly to your agent.",
+  "下载失败，请刷新页面后重试。": "Download failed. Refresh the page and try again.",
+  "安装完成后，新建对话说「检查 TileSim 可用性」。":
+    "After installation, start a new chat and say “Check TileSim availability.”",
+  "Agent 无法接收 ZIP 怎么办？": "What if my agent cannot receive ZIP files?",
+  "在本机完整解压，把文件夹路径发给 Agent，请它按照 README.md 安装。Agent 需要能读取本机文件并执行命令。":
+    "Extract the ZIP locally, send the folder path to your agent and ask it to follow README.md. Your agent needs local file and command access.",
+  "把下载的 ZIP 发给 Agent 即可。": "Send the downloaded ZIP to your agent.",
+  "怎样更新或卸载旧版？": "How do I update or remove an earlier version?",
+  "把新包交给 Agent，安装器会先验证新版，自动移走旧版和重复副本，保留备份。安装失败时会尝试恢复原版。":
+    "Give the agent the new package. The installer checks it first, moves earlier and duplicate copies to a backup, and attempts to restore them if installation fails.",
+  "只想卸载时，告诉 Agent「卸载当前工具里的 TileSim Skill，保留备份」。共用目录的工具会一起生效，站点上的实验不受影响。":
+    "For removal only, ask your agent to uninstall the TileSim skill from this tool and keep a backup. This affects tools sharing the directory and leaves your experiments intact.",
+  "请用 TileSim Skill 连接个人站点 {origin}。": "Use the TileSim skill to connect to my personal site at {origin}.",
+  "这是我选择的 HTTP 试用站，仅处理非敏感数据。": "I selected this HTTP trial site. Use only non-sensitive data.",
+  "基础检查只验证连接和仿真状态。": "The basic check only verifies connectivity and simulation readiness.",
+  "检查 TileSim 可用性，只报告连接、版本和仿真就绪状态。":
+    "Check TileSim connectivity, version compatibility and simulation readiness only.",
+  "确认站点可达、版本匹配和仿真就绪。旧站点可能只能确认连通性。":
+    "Confirm connectivity, compatible versions and simulation readiness. Older sites may only confirm connectivity.",
+  "装好后直接说「跑一次 DES 仿真」。结果和回放保存在本机，可跨对话查看。":
+    "After installation, ask for a DES simulation. Results and replays are saved locally across chats.",
+  "正在打包…": "Preparing…",
   按参数生成提问: "Build a prompt from settings",
   调整仿真设置: "Adjust simulation settings",
   "选好任务和参数，复制一段可以直接发给 Agent 的话。":
@@ -121,21 +156,12 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
     "Place the entire tilesim-cli folder in its skill directory. You can also keep the extracted folder and ask your agent to read SKILL.md and use the CLI beside it.",
   首次连接: "First connection",
   "连不上怎么办？": "What if it cannot connect?",
-  "请确认 Agent 能访问当前站点，并使用本站下载的工具包。若配对链接过期，请让 Agent 重新发起配对。":
-    "Check that your agent can reach this site and uses the toolkit downloaded here. If the link expired, ask your agent to pair again.",
-  "CLI 配对与授权": "CLI pairing and access",
-  "手动连接终端，或撤销已授予 CLI 和 Agent 的访问权限。": "Connect a terminal manually or revoke CLI and agent access.",
-  "配对时加上 {flag}。": "Include {flag} when pairing.",
+  "确认 Agent 能访问本站，并使用本站下载的工具包。如版本不匹配，请下载新版并让 Agent 更新。":
+    "Check that your agent can reach this site and uses its toolkit. If versions differ, send the latest package to your agent to update it.",
   "装好后开一个新对话，把下方示例发给本机 Agent。":
     "Start a new chat after installation and send the example to your local agent.",
   "请用 tilesim-cli 连接本机版 {origin}。": "Use tilesim-cli to connect to the desktop site at {origin}.",
-  "请用 tilesim-cli 连接 {origin}，发起 Agent 配对。":
-    "Use tilesim-cli to connect to {origin} and start agent pairing.",
-  "打开 Agent 发来的配对链接，核对账号后授权。默认只读，提交实验时需勾选管理权限。":
-    "Open your agent’s pairing link and check the account. Access is read-only by default. Allow management to submit runs.",
   "内网 HTTP 未加密，请勿提交敏感数据。": " HTTP is unencrypted. Keep sensitive data off this site.",
-  "把下方示例发给 Agent，在两分钟内打开本次任务的配对链接。确认账号，点击只读授权即可查询。":
-    "Send the example below to your agent and open the pairing link within two minutes. Check the account and approve read-only access.",
   先交代这几件事: "What to tell the agent first",
   这句话可以直接发: "A prompt you can send",
   复制这句话: "Copy this prompt",
@@ -188,7 +214,7 @@ export const skillGuideEnglishCatalog: Readonly<Record<string, string>> = {
     "For a Trace package, list what the site offers and verify the package ID and submission availability. For operator replacement, check available modes and target operators, then validate the actual request.",
   "跑完怎么看，卡住怎么办": "Read results and get unstuck",
   找回之前的结果和回放: "Find an earlier result and replay",
-  "有运行 ID 就能查状态、看延迟，还能把回放存下来。":
+  "让 Agent 查看本机最近的仿真结果，或按运行 ID 导出回放。":
     "Use the run ID to check status, see latency, and save the replay.",
   "查看运行 <运行 ID>，只读，不提交新实验。告诉我终态、完成请求数、端到端延迟和网络记录数，注明单位及来源。若有回放，校验文件大小和 SHA-256 后保存为 replay.json。":
     "Inspect run <run ID> without submitting a new experiment. Report its terminal status, completed requests, end-to-end latency, and fabric record count with units and sources. If replay is available, verify its size and SHA-256 and save it as replay.json.",

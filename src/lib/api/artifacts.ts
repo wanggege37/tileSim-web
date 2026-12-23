@@ -50,6 +50,18 @@ interface ArtifactContract {
 }
 
 const artifactContracts: Record<string, ArtifactContract> = {
+  "client-delivery": {
+    fileName: "client-delivery.json",
+    reportKind: null,
+    schemaIdentities: ["tilesim.bridge.client_delivery.v1"],
+    requiresRunBinding: true,
+  },
+  "workload-evidence": {
+    fileName: "workload-evidence.json",
+    reportKind: null,
+    schemaIdentities: ["tilesim.bridge.workload_evidence.v1"],
+    requiresRunBinding: true,
+  },
   "input-runtime-trace": { fileName: "input-runtime-trace.json", reportKind: null },
   "input-topology": {
     fileName: "input-topology.json",

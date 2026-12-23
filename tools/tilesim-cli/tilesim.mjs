@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-import {login, messageFor, siteOrigin} from "./login.mjs";
+import {submit} from "./device.mjs";
+import {localHistory} from "./local-history.mjs";
+import {loadSite, checkSite, siteOrigin, messageFor} from "./site.mjs";
 import {compareRuns, recentRuns, runSummary} from "./run-summary.mjs";
 import {artifactSlice} from "./json-pointer.mjs";
 import {createHash} from "node:crypto";
-import {readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
 import {parseArgs} from "node:util";
 import {Readable} from "node:stream";
 import {finished} from "node:stream/promises";
@@ -18,33 +20,35 @@ const options = Object.fromEntries([
 ].map(key => [key, {type: "string"}]));
 options["with-source"] = {type: "boolean"};
 options.help = {type: "boolean"};
-options.agent = {type: "boolean"};
+options["validate-only"] = {type: "boolean"};
 options["http-trial"] = {type: "boolean"};
-options["local-personal"] = {type: "boolean"};
 const terminal = new Set(["completed", "failed", "cancelled", "canceled", "incomplete"]);
 const emit = value => process.stdout.write(stringify(value) + "\n");
 const flag = name => name.toLowerCase().replaceAll("_", "-");
 
-async function main(args = process.argv.slice(2), session = null) {
+async function main(args = process.argv.slice(2)) {
   const {values, positionals} = parseArgs({args, options, allowPositionals: true});
   const command = positionals.join(".");
-  if (values.help && command === "auth.login") {
-    process.stdout.write("auth login --base-url ORIGIN [--agent] [--http-trial | --local-personal]\n" +
-      "--agent prints a browser approval link and reads commands on stdin after approval.\n" +
-      "--http-trial allows unencrypted pairing only at a private IPv4 address with a port.\n" +
-      "--local-personal pairs with the local personal edition at http://127.0.0.1:PORT.\n");
-    return;
-  }
   if (values.help || command === "help" || !command) {
     const selected = Object.hasOwn(catalog.commands, command) ? catalog.commands[command] : undefined;
     process.stdout.write(selected ? stringify(selected, null, 2) + "\n"
       : "Usage: tilesim [--base-url URL] <group> <command> [options]\n" +
+        "  run simulate                 Run DES and save results on this computer and linked workspace.\n" +
+        "  run import --run-id ID       Import a local run into the linked workspace.\n" +
         Object.entries(catalog.commands).map(([id, item]) =>
           "  " + id.replace(".", " ") + " [" + item.effect + "] " + item.summary).join("\n") +
         "\nRun a command with --help to see its operation parameters.\n");
     return;
   }
   if (command === "commands") return emit(catalog);
+  if (command === "run.import") {
+    const site = loadSite();
+    if (!site?.device_id || !values["run-id"] || Object.keys(values).length !== 1)
+      throw new Error("请使用已绑定的 Skill，指定 run import --run-id <本机运行 ID>。");
+    const saved = localHistory(site.origin).load(values["run-id"]);
+    if (!saved.ephemeral) throw new Error("该次实验已同步。");
+    return emit(await submit(site, "import", stringify(saved)));
+  }
   const entry = Object.hasOwn(catalog.commands, command) ? catalog.commands[command] : undefined;
   if (!entry) throw new Error("Unknown command " + command);
   if ((values.pointer !== undefined || values["with-source"]) && command !== "artifact.get")
@@ -52,28 +56,45 @@ async function main(args = process.argv.slice(2), session = null) {
   if (values.against !== undefined && command !== "run.compare") throw new Error("--against requires run compare");
   if ((values.status !== undefined || values.limit !== undefined) && command !== "run.list")
     throw new Error("--status and --limit require run list");
-  if (session && (values["base-url"] !== undefined || values.input === "-" || command === "auth.login"))
-    throw new Error("The paired site is fixed. Use an input file. Start a new process to change sites.");
-  const baseValue = session?.origin ?? values["base-url"] ?? process.env.TILESIM_BASE_URL;
-  if (!baseValue) throw new Error("Set --base-url or TILESIM_BASE_URL");
-  const localPersonal = values["local-personal"];
-  if (command !== "auth.login" && (values.agent || values["http-trial"] || localPersonal))
-    throw new Error("--agent, --local-personal and --http-trial are only available with auth login.");
-  if (localPersonal && (!values["base-url"] || values["http-trial"]))
-    throw new Error("Use --local-personal with an explicit --base-url and without --http-trial.");
-  if (values["http-trial"] && !values["base-url"]) throw new Error("--http-trial requires an explicit --base-url.");
-  const httpTrial = session?.httpTrial ?? values["http-trial"] ?? false;
-  if (command === "auth.login") {
-    if (Object.keys(values).some(key => !["base-url", "agent", "http-trial", "local-personal"].includes(key)))
-      throw new Error("Check auth login --help for connection options.");
-    return login(baseValue, catalog, main, {httpTrial, localPersonal, agent: values.agent});
+  const profile = loadSite();
+  const configured = values["base-url"] && values["base-url"] !== profile?.origin ? null : profile;
+  const baseValue = values["base-url"] ?? configured?.origin ?? process.env.TILESIM_BASE_URL;
+  if (!baseValue && command === "site.check") {
+    process.exitCode = 2;
+    return emit({state:"site_required", cli:"ready", summary:"尚未选择站点，请从目标站点下载 Skill 包。"});
   }
+  if (!baseValue) throw new Error("Set --base-url or TILESIM_BASE_URL");
+  if (command === "site.check") {
+    if (Object.keys(values).some(k => !["base-url","http-trial"].includes(k)))
+      throw new Error("Use site check without task flags.");
+    const result = await checkSite(siteOrigin(baseValue, configured?.httpTrial || values["http-trial"]), catalog);
+    if (result.state !== "ready") process.exitCode = 2;
+    return emit({...result, edition: configured?.edition, http_trial: configured?.httpTrial || !!values["http-trial"]});
+  }
+  const direct = command === "run.simulate" || command === "run.template";
+  if (values["validate-only"] && command !== "run.simulate") throw new Error("--validate-only requires run simulate");
+  if (direct) {
+    if (profile?.device_id && !configured)
+      throw new Error("已绑定的安装仅能向原站点提交，请从目标站点重新下载安装。");
+    const allowed = ["base-url", "http-trial", ...(command === "run.template" ? ["scenario-id"] : ["input", "output", "validate-only"])];
+    if (Object.keys(values).some(k => !allowed.includes(k)))
+      throw new Error("Check options with run simulate --help.");
+    if (values.output && (values["validate-only"] || existsSync(values.output)))
+      throw new Error("Choose a new replay file for execution only.");
+    if (configured?.edition === "desktop") throw new Error("Desktop runs use run create without pairing.");
+  }
+  const httpTrial = values["http-trial"] ?? configured?.httpTrial;
   const origin = siteOrigin(baseValue, httpTrial);
+  const personal = configured?.edition === "personal" || httpTrial || origin.startsWith("https://");
+  const history = localHistory(origin);
+  const local = personal || values["run-id"]?.startsWith("run-direct-");
   const prefix = origin + catalog.apiPath;
-  const timeout = Number(values.timeout ?? 30);
+  const timeout = Number(values.timeout ?? (direct ? 85 : 30));
   const timeoutMs = Math.ceil(timeout * 1000);
   if (!(timeout > 0 && timeout <= 3600)) throw new Error("--timeout must be in (0, 3600] seconds");
-  const body = values.input ? readFileSync(values.input === "-" ? 0 : values.input, "utf8") : undefined;
+  const body = (values.input !== undefined
+    ? readFileSync(values.input === "-" ? 0 : values.input, "utf8").replace(/^\uFEFF/, "")
+    : command === "run.simulate" ? '{"scenario_id":"s1_des_example","fidelity_policy":"des"}' : undefined);
   if (body !== undefined) parse(body);
   const suppliedKey = values["idempotency-key"];
   if (suppliedKey !== undefined && !/^[A-Za-z0-9._:-]{8,128}$/.test(suppliedKey))
@@ -85,7 +106,7 @@ async function main(args = process.argv.slice(2), session = null) {
   };
 
   async function request(op, {params = {}, signal = AbortSignal.timeout(timeoutMs), raw = false} = {}) {
-    const headers = new Headers(session?.headers);
+    const headers = new Headers();
     let path = op.path;
     for (const parameter of op.parameters) {
       const value = params[parameter.name] ?? values[flag(parameter.name)];
@@ -101,9 +122,11 @@ async function main(args = process.argv.slice(2), session = null) {
     if (op.bodyRequired) headers.set("Content-Type", "application/json");
     const response = await fetch(prefix + path, {
       method: op.method, headers, redirect: "error",
-      signal: session ? AbortSignal.any([signal, session.signal]) : signal,
+      signal,
       ...(op.bodyRequired ? {body} : {}),
     });
+    if (direct && [401, 403, 404].includes(response.status))
+      throw new Error("本站暂不支持直接仿真，请核对站点与 Skill 版本。");
     if (!response.ok) {
       const message = await response.text();
       let detail;
@@ -117,6 +140,10 @@ async function main(args = process.argv.slice(2), session = null) {
 
   async function getManifest(runId) {
     const manifest = await request(getOp("getArtifactManifest"), {params: {run_id: runId}});
+    return checkManifest(runId, manifest);
+  }
+
+  function checkManifest(runId, manifest) {
     if (manifest.run_id !== runId || manifest.api_version !== catalog.apiVersion ||
         manifest.schema_set_revision !== catalog.schemaRevision ||
         manifest.schema_version !== "tilesim.bridge.artifact_manifest.v2")
@@ -133,11 +160,14 @@ async function main(args = process.argv.slice(2), session = null) {
   }
 
   async function readArtifact(runId, record) {
+    const response = await request(getOp("getArtifact"), {params: {run_id: runId, artifact_id: record.artifact_id}, raw: true});
+    return verifyBytes(runId, record, Buffer.from(await response.arrayBuffer()));
+  }
+
+  function verifyBytes(runId, record, bytes) {
     const artifactId = record.artifact_id;
     if (!["ready", "expected_absence"].includes(record.content_status ?? "ready"))
       throw new Error("Unsupported artifact content status");
-    const response = await request(getOp("getArtifact"), {params: {run_id: runId, artifact_id: artifactId}, raw: true});
-    const bytes = Buffer.from(await response.arrayBuffer());
     if (String(bytes.length) !== String(record.bytes) || createHash("sha256").update(bytes).digest("hex") !== record.sha256)
       throw new Error("Artifact length or SHA-256 mismatch");
     const value = parse(new TextDecoder("utf-8", {fatal: true}).decode(bytes));
@@ -146,6 +176,89 @@ async function main(args = process.argv.slice(2), session = null) {
     if (value.run_id !== undefined && value.run_id !== runId) throw new Error("Artifact run ID mismatch");
     if (artifactId === "run-result" && value.summary?.run_id !== runId) throw new Error("Report run ID mismatch");
     return {record, value, bytes};
+  }
+
+  if (direct) {
+    const readiness = await checkSite(origin, catalog);
+    if (readiness.state !== "ready") {
+      process.exitCode = 2;
+      return emit(readiness);
+    }
+    if (command === "run.template") {
+      return emit(await request(getOp("directTemplate"), {params: {"X-TileSim-Scenario": values["scenario-id"]}}));
+    }
+    const mode = values["validate-only"] ? "validate" : "replay";
+    if (configured?.registration) throw new Error("请先运行安装器绑定设备。");
+    const sync = mode !== "validate" && !!configured?.device_id;
+    const result = sync ? await submit(configured, "simulate", body)
+      : await request(getOp("directSimulation"), {params: {"X-TileSim-Mode": mode}});
+    if (mode === "validate") {
+      if (result.valid !== true || result.submitted !== false) throw new Error("Invalid validation response");
+      return emit(result);
+    }
+    const id = result.run?.run_id;
+    if (result.ephemeral !== !sync || !id || !terminal.has(result.run.status) ||
+        result.run.scenario_id !== parse(body).scenario_id) throw new Error("Invalid direct simulation response");
+    const read = entry => verifyBytes(id, entry, Buffer.from(result.artifacts[entry.artifact_id], "base64"));
+    const summary = await runSummary(id, {
+      getRun: () => result.run,
+      getManifest: () => checkManifest(id, result.manifest),
+      readArtifact: (_, record) => read(record).value,
+    });
+    const output = {...summary, site: origin, ephemeral: !sync, synced: sync};
+    if (summary.status !== "completed") process.exitCode = 3;
+    else if (values.output || result.manifest.artifacts.some(item => item.artifact_id === "execution-replay")) {
+      const records = result.manifest.artifacts.filter(entry => entry.artifact_id === "execution-replay");
+      if (records.length !== 1 || records[0].content_status !== "ready" ||
+          records[0].contract_status !== "supported" || records[0].schema_identity !== "tilesim.execution_replay.v1")
+        throw new Error("Verified replay unavailable");
+      const replay = read(records[0]);
+      if (replay.value.run_id !== id) throw new Error("Replay run ID mismatch");
+      if (values.output) writeFileSync(values.output, replay.bytes, {flag:"wx"});
+      output.replay = {output: values.output, bytes: replay.bytes.length, sha256: replay.record.sha256};
+    }
+    try {
+      output.local_history = history.save(result);
+    } catch {
+      output.warning = "未能保存本机历史。请保留本次结果，避免重复运行。";
+    }
+    return emit(output);
+  }
+
+  if (local) {
+    const id = values["run-id"];
+    const limit = values.limit === undefined ? undefined : Number(values.limit);
+    if (command === "run.list")
+      return emit({site:origin, source:"local", runs:recentRuns(history.list(),values.status,limit)});
+    const saved = runId => {
+      const result = history.load(runId);
+      const manifest = result.manifest;
+      // Saved evidence is bound to its original schema revision. The artifact
+      // reader still checks the identity, hash and run binding of each file.
+      if (manifest && (manifest.run_id !== runId || manifest.api_version !== catalog.apiVersion ||
+          manifest.schema_version !== "tilesim.bridge.artifact_manifest.v2"))
+        throw new Error("Local manifest identity mismatch");
+      const read = record => verifyBytes(runId, record, Buffer.from(result.artifacts[record.artifact_id], "base64"));
+      return {result, manifest, read};
+    };
+    const summarize = runId => {
+      const {result, manifest, read} = saved(runId);
+      return runSummary(runId, {
+        getRun: () => result.run, getManifest: () => manifest, readArtifact: (_, record) => read(record).value,
+      });
+    };
+    if (command === "run.summary") return emit(await summarize(id));
+    if (command === "run.compare") return emit(await compareRuns(id, values.against, summarize));
+    if (command === "run.get" || command === "run.wait") return emit(history.load(id).run);
+    if (command === "artifact.list") return emit(saved(id).manifest ?? {run_id:id, artifacts:[]});
+    if (command === "artifact.get" || command === "replay.read") {
+      const {manifest, read} = saved(id);
+      const key = command === "replay.read" ? "execution-replay" : values["artifact-id"];
+      const matches = manifest?.artifacts.filter(entry => entry.artifact_id === key);
+      if (matches?.length !== 1) throw new Error("Local artifact unavailable");
+      return showArtifact(read(matches[0]));
+    }
+    throw new Error("本站 Skill 请用 run simulate 执行、run list 查询本机结果。网页工作区功能请在网页使用。");
   }
 
   if (command === "run.list") {
@@ -174,7 +287,6 @@ async function main(args = process.argv.slice(2), session = null) {
     let last = values["last-event-id"];
     let state;
     while (Date.now() < deadline) {
-      session?.signal.throwIfAborted();
       const slice = AbortSignal.timeout(Math.max(1, Math.min(5000, deadline - Date.now())));
       try {
         const response = await request(getOp("getRunEvents"), {params: {"Last-Event-ID": last}, signal: slice, raw: true});
@@ -203,6 +315,10 @@ async function main(args = process.argv.slice(2), session = null) {
 
   if (command === "artifact.get" || command === "replay.read") {
     const artifact = await verifiedArtifact(values["run-id"], command === "replay.read" ? "execution-replay" : values["artifact-id"]);
+    return showArtifact(artifact);
+  }
+
+  function showArtifact(artifact) {
     if (values.output) {
       writeFileSync(values.output, artifact.bytes, {flag: "wx"});
       return emit({run_id: values["run-id"], artifact: artifact.record, output: values.output});

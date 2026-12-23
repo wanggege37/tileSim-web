@@ -214,6 +214,9 @@ export interface RequestMetric {
   decode_step_count?: LosslessInteger;
   batch_issue_count?: LosslessInteger;
   network_wait_ps?: LosslessInteger;
+  network_backpressure_is_alias?: boolean;
+  noncollective_network_wait_ps?: LosslessInteger;
+  network_wait_overlap_ps?: LosslessInteger;
   network_backpressure_ps?: LosslessInteger;
   kv_wait_ps?: LosslessInteger;
   kv_allocation_wait_ps?: LosslessInteger;

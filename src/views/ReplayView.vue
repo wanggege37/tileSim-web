@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { WorkloadEvidence } from "../features/run-evidence";
+import ArtifactEvidenceLink from "../components/ArtifactEvidenceLink.vue";
+import { backendVersion } from "../lib/run-version";
 import EmptyState from "../components/EmptyState.vue";
 import { ExecutionReplayPanel } from "../features/execution-replay";
 import { evidenceAgentBackendIdentity } from "../features/evidence-agent";
@@ -8,6 +11,9 @@ import { computed } from "vue";
 
 const { state } = useDashboard();
 const { operator } = useResultPageAccess(state);
+const identity = computed(
+  () => (state.bridge.identity && evidenceAgentBackendIdentity(state.bridge.identity)) || "unknown",
+);
 const hasResult = computed(() =>
   Boolean(
     state.runId ||
@@ -28,16 +34,29 @@ const hasResult = computed(() =>
     action-label="新建实验"
     action-to="/experiment"
   />
-  <ExecutionReplayPanel
-    v-else
-    :run-name="state.runName || undefined"
-    :run-id="state.runId"
-    :bundle="state.bundle"
-    :inputs="state.inputs"
-    :artifact-manifest="state.artifactManifest"
-    :backend-identity="(state.bridge.identity && evidenceAgentBackendIdentity(state.bridge.identity)) || 'unknown'"
-    :schema-set-revision="state.bridge.manifest?.schema_set_revision || 'unknown'"
-    :bridge-manifest="state.bridge.manifest"
-    :concise="operator"
-  />
+  <template v-else>
+    <WorkloadEvidence
+      v-if="state.runId && state.artifactManifest?.artifacts?.some((row) => row.artifact_id === 'workload-evidence')"
+      replay-only
+      :run-id="state.runId"
+      :manifest="state.artifactManifest"
+      :identity="identity"
+      :backend="backendVersion(state.history.runs.find((row) => row.run_id === state.runId))"
+    >
+      <template #evidence-link="{ source, label }"
+        ><ArtifactEvidenceLink :source-path="source" :label="label"
+      /></template>
+    </WorkloadEvidence>
+    <ExecutionReplayPanel
+      :run-name="state.runName || undefined"
+      :run-id="state.runId"
+      :bundle="state.bundle"
+      :inputs="state.inputs"
+      :artifact-manifest="state.artifactManifest"
+      :backend-identity="identity"
+      :schema-set-revision="state.bridge.manifest?.schema_set_revision || 'unknown'"
+      :bridge-manifest="state.bridge.manifest"
+      :concise="operator"
+    />
+  </template>
 </template>

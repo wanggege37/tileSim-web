@@ -1,0 +1,92 @@
+{
+  "schema": "tilesim.kernel_memory_scenario.v1",
+  "strategy": {
+    "implementation_id": "declared-example-v1",
+    "source": "declared",
+    "dtype": "fp16",
+    "accumulator_dtype": "fp32",
+    "memory_policy": "reload_operands",
+    "mapping": "output_tile_per_block",
+    "tile_m": 2,
+    "tile_n": 2,
+    "tile_k": 2,
+    "threads": 128,
+    "pipeline_stages": 2,
+    "shared_bytes": 16384,
+    "registers_per_thread": 32
+  },
+  "hardware": {
+    "target_profile_id": "declared-100TF-2000GBps-uncalibrated-v1",
+    "matrix_dtype": "fp16",
+    "compute_units": 4,
+    "threads_per_unit": 1024,
+    "blocks_per_unit": 4,
+    "shared_bytes_per_unit": 65536,
+    "registers_per_unit": 65536,
+    "threads_per_block": 1024
+  },
+  "launch": {
+    "launch_id": "prefill",
+    "source_kernel_key": "gemm",
+    "operation": "norm_qkv",
+    "batch_count": 1,
+    "m": 8,
+    "n": 24,
+    "k": 8,
+    "scalar_flops": 0,
+    "allow_compute_memory_overlap": false
+  },
+  "rates": {
+    "matrix_tflops": 100,
+    "scalar_tflops": 10,
+    "memory_GBps": 2000,
+    "compute_efficiency": 0.75,
+    "memory_efficiency": 0.8,
+    "launch_ps": 2,
+    "memory_saturation_blocks": 0
+  },
+  "access": {
+    "path": "global_l2_bypass_l1",
+    "warmup_launches": 2,
+    "fill_c_before_target": true,
+    "read_issue_window_instructions": 3,
+    "timing_l2_to_hbm_bandwidth": 4,
+    "matrices": {
+      "A": {
+        "base": 0,
+        "stride_elements": 8
+      },
+      "B": {
+        "base": 4096,
+        "stride_elements": 24
+      },
+      "C": {
+        "base": 8192,
+        "stride_elements": 24
+      }
+    },
+    "instructions": [
+      {
+        "operand": "A",
+        "lanes": [
+          [0, 0, 2],
+          [1, 0, 2]
+        ]
+      },
+      {
+        "operand": "B",
+        "lanes": [
+          [0, 0, 2],
+          [1, 0, 2]
+        ]
+      },
+      {
+        "operand": "C",
+        "lanes": [
+          [0, 0, 2],
+          [1, 0, 2]
+        ]
+      }
+    ]
+  }
+}

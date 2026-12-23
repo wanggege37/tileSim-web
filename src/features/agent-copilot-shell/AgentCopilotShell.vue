@@ -28,6 +28,10 @@ import {
 } from "../../lib/api/assistant";
 import { createRandomUUID } from "../../lib/random-uuid";
 import { display } from "./display";
+import { saveConnection, restoreConnection, forgetConnection, hasSavedConnection } from "./connection-storage";
+import AssistantReply from "./AssistantReply.vue";
+import AssistantVisual from "./AssistantVisual.vue";
+import type { AssistantVisualSpec } from "../../lib/api/assistant-types";
 import { runExperiment } from "../run-experiment";
 import { artifactEvidenceRoute, type ArtifactEvidenceTarget } from "../inspect-artifact";
 import type { AssistantFocus } from "./focus";
@@ -52,6 +56,50 @@ const props = defineProps<{
 const emit = defineEmits<{ "update:modelValue": [state: AgentCopilotPanelState]; resize: [width: number] }>();
 const connection = shallowRef<AssistantConnection | null>(null);
 const editing = ref(false);
+const remembered = ref(true);
+const storageNotice = ref("");
+const restoring = ref(false);
+let version = 0;
+let writes = Promise.resolve();
+function persist(next: AssistantConnection | null, remember: boolean) {
+  const latest = ++version;
+  remembered.value = remember;
+  storageNotice.value = "";
+  try {
+    forgetConnection();
+  } catch {
+    storageNotice.value = "浏览器禁止清除设置，请检查站点存储权限。";
+  }
+  if (!next || !remember) return;
+  storageNotice.value = "正在加密保存连接…";
+  writes = writes.then(async () => {
+    if (latest !== version) return;
+    try {
+      await saveConnection(next, () => latest === version);
+      if (latest === version) storageNotice.value = "";
+    } catch {
+      if (latest === version) storageNotice.value = "无法保存连接，仅本次有效。请检查登录状态和站点存储权限。";
+    }
+  });
+}
+async function restore() {
+  const current = version;
+  try {
+    if (!hasSavedConnection()) return;
+  } catch {
+    storageNotice.value = "浏览器禁止读取设置。";
+    return;
+  }
+  restoring.value = true;
+  try {
+    const saved = await restoreConnection();
+    if (current === version && saved && !editing.value) connection.value = saved;
+  } catch {
+    if (current === version) storageNotice.value = "无法恢复模型连接，请重新配置或清除已保存的设置。";
+  } finally {
+    restoring.value = false;
+  }
+}
 const pendingPreset = ref<AssistantPreset>();
 const focus = computed(() => (props.focus?.runId === props.runId ? props.focus : undefined));
 const locationLabel = computed(() => {
@@ -147,10 +195,13 @@ interface Turn {
   question: string;
   answer: string;
   tools: Tool[];
+  visuals: AssistantVisualSpec[];
   proposals: Proposal[];
   error: string;
 }
 const labels: Record<string, string> = {
+  "display.table": "生成指标表格",
+  "display.chart": "绘制指标图表",
   "site.doctor": "检查工作区",
   "site.catalog": "查询可用场景",
   "skill.reference": "查阅操作指南",
@@ -179,7 +230,8 @@ function reset() {
   turns.value = [];
   if (composer.value) composer.value.value = "";
 }
-function connect(next: AssistantConnection | null) {
+function connect(next: AssistantConnection | null, remember = true) {
+  persist(next, remember);
   if (
     next?.protocol !== connection.value?.protocol ||
     next?.base_url !== connection.value?.base_url ||
@@ -209,6 +261,7 @@ function history(): AssistantMessage[] {
 function receive(turn: Turn, event: AssistantEvent) {
   if (event.type === "text") turn.answer += event.text;
   if (event.type === "tool") {
+    if (event.state === "done" && event.visual && turn.visuals.length < 6) turn.visuals.push(event.visual);
     const running = turn.tools.find((tool) => tool.command === event.command && tool.state === "running");
     if (running && event.state !== "running") running.state = event.state;
     else turn.tools.push({ type: "tool", command: event.command, state: event.state });
@@ -308,6 +361,7 @@ async function ask(question: string, action?: AssistantPreset["id"], runId = pro
     notice: "",
     answer: "",
     tools: [],
+    visuals: [],
     proposals: [],
     error: "",
   });
@@ -382,6 +436,7 @@ watch(
   },
 );
 onMounted(() => {
+  void restore();
   viewport();
   window.addEventListener("resize", viewport);
 });
@@ -439,7 +494,7 @@ onBeforeUnmount(() => {
           aria-label="连接设置"
           title="连接设置"
           :aria-pressed="editing"
-          :disabled="busy || submitting"
+          :disabled="busy || submitting || restoring"
           @click="toggleSettings"
         >
           <Settings2 :size="17" />
@@ -458,10 +513,16 @@ onBeforeUnmount(() => {
       </header>
       <div ref="timeline" class="scroll">
         <slot />
+        <div v-if="storageNotice" class="storage-notice" role="status">
+          {{ storageNotice }}
+          <button v-if="!connection" class="link" @click="connect(null)">清除设置</button>
+        </div>
+        <div v-if="restoring" class="storage-notice" role="status">正在恢复模型连接…</div>
         <AssistantConnectionForm
-          v-if="editing"
+          v-else-if="editing"
           :key="connection ? 'connected' : 'initial'"
           ref="form"
+          :remembered="remembered"
           :connection="connection"
           :task="pendingPreset?.label"
           :available="available"
@@ -496,7 +557,8 @@ onBeforeUnmount(() => {
                 /><CircleAlert v-else :size="14" /> {{ labels[tool.command] || tool.command
                 }}{{ tool.state === "failed" ? " · 失败" : "" }}
               </div>
-              <p v-if="turn.answer" class="answer">{{ display(turn.answer) }}</p>
+              <AssistantReply v-if="turn.answer" class="answer" :text="display(turn.answer)" />
+              <AssistantVisual v-for="(item, i) in turn.visuals" :key="i" :spec="item" />
               <p v-if="busy && index === turns.length - 1" role="status" class="tool">
                 <LoaderCircle class="spin" :size="14" />正在处理…
               </p>
@@ -547,7 +609,12 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <button v-if="!editing && !connection" class="connect" :disabled="submitting" @click="toggleSettings">
+      <button
+        v-if="!editing && !connection && !restoring"
+        class="connect"
+        :disabled="submitting"
+        @click="toggleSettings"
+      >
         <Settings2 :size="16" />连接模型<ChevronRight :size="15" />
       </button>
       <template v-if="connection && !editing">
@@ -706,6 +773,7 @@ p {
   margin: 0;
   line-height: 1.78;
 }
+.storage-notice,
 .notice {
   font-size: 13px;
   color: var(--muted);

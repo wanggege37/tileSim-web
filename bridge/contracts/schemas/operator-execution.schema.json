@@ -33,6 +33,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "layered_memory_preset": { "const": "cpu-prefill-qkv-v1" },
             "status": {
               "enum": ["available", "unavailable", "not_covered", "unsupported_schema"]
             },

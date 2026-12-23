@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../../i18n";
 import { computed, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { bridgeApi, BridgeApiError } from "../../lib/api";
@@ -31,6 +32,9 @@ import {
   alignTilelangSourceArguments,
   examplesForRuntime,
   readDenseExecution,
+  matchesMemoryRequest,
+  memorySelector,
+  stripUnboundMemory,
   type AuthoringCatalog,
   type InferenceStep,
   type ReplacementMode,
@@ -346,6 +350,51 @@ const strategyRows = computed(
   () => Object.entries(document.value?.kernel_execution?.operations || {}) as [string, Document][],
 );
 const selectedStrategy = computed(() => document.value?.kernel_execution?.operations[selected.value]);
+const memorySupported = computed(
+  () =>
+    query.data.value?.modes.kernel_strategy?.layered_memory_preset === "cpu-prefill-qkv-v1" &&
+    matchesMemoryRequest(props.runtimeJson),
+);
+const memoryPreset = computed(
+  () => document.value?.kernel_execution?.operations?.[memorySelector]?.strategy?.memory_preset,
+);
+const memoryCompatible = computed(() => {
+  const kernel = document.value?.kernel_execution;
+  const example = query.data.value?.examples?.kernel_strategy?.kernel_execution;
+  if (!memorySupported.value || !kernel || !example || !kernel.operations[memorySelector]) return false;
+  const strategy = { ...kernel.operations[memorySelector].strategy };
+  delete strategy.memory_preset;
+  const sameFields = (a: Document, b: Document) =>
+    Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
+  return (
+    sameFields(strategy, example.operations[memorySelector].strategy) && sameFields(kernel.hardware, example.hardware)
+  );
+});
+function setMemoryPreset(value: string) {
+  if (!document.value) return;
+  const next = cloneDocument(document.value);
+  const kernel = next.kernel_execution;
+  const strategy = kernel.operations[memorySelector].strategy;
+  if (value) {
+    strategy.memory_preset = value;
+    kernel.layered_memory_timing_enabled ??= false;
+  } else {
+    delete strategy.memory_preset;
+    delete kernel.layered_memory_timing_enabled;
+  }
+  document.value = next;
+}
+watch(memoryCompatible, (ok) => {
+  if (!ok && memoryPreset.value) setMemoryPreset("");
+});
+function removeStrategy() {
+  if (!document.value) return;
+  const next = cloneDocument(document.value);
+  delete next.kernel_execution.operations[selected.value];
+  stripUnboundMemory(next.kernel_execution);
+  document.value = next;
+  selected.value = "";
+}
 watch(strategyRows, (rows) => {
   if (!rows.some(([key]) => key === selected.value)) selected.value = rows[0]?.[0] || "";
 });
@@ -359,6 +408,7 @@ function renameSelector(phase: string, operation: string) {
   const copy = cloneDocument(document.value);
   copy.kernel_execution.operations[next] = copy.kernel_execution.operations[selected.value];
   delete copy.kernel_execution.operations[selected.value];
+  stripUnboundMemory(copy.kernel_execution);
   selected.value = next;
   document.value = copy;
 }
@@ -371,6 +421,7 @@ function addStrategy() {
   if (!selector || !source) return;
   const next = cloneDocument(document.value);
   next.kernel_execution.operations[selector] = cloneDocument(source);
+  stripUnboundMemory(next.kernel_execution);
   document.value = next;
   selected.value = selector;
 }
@@ -713,20 +764,7 @@ function instanceText(id: string) {
               <template v-if="!embedded">
                 <button type="button" @click="addStrategy()">新增策略</button
                 ><button type="button" @click="addStrategy()">复制策略</button
-                ><button
-                  type="button"
-                  :disabled="!selected || strategyRows.length <= 1"
-                  @click="
-                    document = {
-                      ...document,
-                      kernel_execution: {
-                        ...document.kernel_execution,
-                        operations: Object.fromEntries(strategyRows.filter(([key]) => key !== selected)),
-                      },
-                    };
-                    selected = '';
-                  "
-                >
+                ><button type="button" :disabled="!selected || strategyRows.length <= 1" @click="removeStrategy">
                   删除策略
                 </button>
               </template>
@@ -806,6 +844,44 @@ function instanceText(id: string) {
                     @change="renameSelector(selected.split('/')[0], ($event.target as HTMLSelectElement).value)"
                 /></label>
               </div>
+              <details
+                v-if="selected === memorySelector && memorySupported"
+                class="memory-options"
+                :open="!!memoryPreset"
+              >
+                <summary>
+                  {{ t("分层访存") }} ·
+                  {{ document.kernel_execution.layered_memory_timing_enabled ? t("已启用") : t("沿用原计时") }}
+                </summary>
+                <template v-if="memoryCompatible">
+                  <label
+                    >{{ t("缓存状态与访存表") }}
+                    <select
+                      :value="memoryPreset || ''"
+                      @change="setMemoryPreset(($event.target as HTMLSelectElement).value)"
+                    >
+                      <option value="">{{ t("不使用预制表") }}</option>
+                      <option value="cold">{{ t("冷缓存") }}</option>
+                      <option value="warm">{{ t("热缓存") }}</option>
+                    </select>
+                  </label>
+                  <label v-if="memoryPreset"
+                    ><input
+                      type="checkbox"
+                      :checked="document.kernel_execution.layered_memory_timing_enabled"
+                      @change="
+                        patch(
+                          '/kernel_execution/layered_memory_timing_enabled',
+                          ($event.target as HTMLInputElement).checked,
+                        )
+                      "
+                    />
+                    {{ t("本次实验启用分层带宽计时") }}</label
+                  >
+                  <p>{{ t("8×24×8 合成访存表，未经实测校准。仅已配表的算子受开关影响。") }}</p>
+                </template>
+                <p v-else>{{ t("访存表仅适用于示例的硬件和策略参数。") }}</p>
+              </details>
               <StructuredFields
                 :value="selectedStrategy"
                 :path="`/kernel_execution/operations/${escapePointer(selected)}`"

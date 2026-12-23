@@ -142,6 +142,19 @@ describe("domain list block", () => {
     ]);
   });
 
+  it("preserves an explicitly scoped inter-node domain when changing intra-node membership", async () => {
+    const custom = structuredClone(topology);
+    custom.topology.domains.push({
+      domain_id: "so0",
+      domain_type: "scale_out",
+      module_binding: "so-module",
+      member_devices: ["gpu1"],
+    });
+    const wrapper = mountForm(custom);
+    await wrapper.findAll(".domain-member-option input")[0].setValue(false);
+    expect(lastDocument(wrapper)?.topology.domains[1].member_devices).toEqual(["gpu1"]);
+  });
+
   it("ticks a card back out of a domain", async () => {
     const wrapper = mountForm();
     const box = wrapper.findAll(".domain-member-option input[type='checkbox']")[0];

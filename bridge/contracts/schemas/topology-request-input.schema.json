@@ -84,6 +84,13 @@
                 "properties": {
                   "bandwidth_gbps": { "type": "number", "exclusiveMinimum": 0, "maximum": 100000 },
                   "latency_us": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                  "contention_scope": { "type": "string", "enum": ["domain", "directed_link", "endpoint_port"] },
+                  "disabled_link_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "offline_endpoint": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "outage_link_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "outage_begin_ps": { "type": "string", "pattern": "^[0-9]{1,20}$" },
+                  "outage_end_ps": { "type": "string", "pattern": "^[0-9]{1,20}$" },
+                  "outage_timeout_ps": { "type": "string", "pattern": "^[0-9]{1,20}$" },
                   "queue_factor": { "type": "number", "minimum": 0, "maximum": 1000000 },
                   "oversubscription_factor": { "type": "number", "minimum": 1, "maximum": 1000000 }
                 }

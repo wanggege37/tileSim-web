@@ -1,0 +1,68 @@
+{
+  "cold": {
+    "hardware_id": "declared-100TF-2000GBps-uncalibrated-v1",
+    "strategy_basis": "kernel-wave-v1/impl:19:declared-example-v1/declared/output_tile_per_block/fp16/fp32/tile2x2x2/threads128/stages2/smem16384/regs32/reload_operands/source:0:",
+    "cache_state": "cold",
+    "m": 8,
+    "n": 24,
+    "k": 8,
+    "batch_count": 1,
+    "l2_to_hbm_bandwidth": 4,
+    "waves": [
+      {
+        "blocks": 16,
+        "l2_read": 6144,
+        "l2_write": 1024,
+        "hbm_read": 448,
+        "hbm_writeback": 0
+      },
+      {
+        "blocks": 16,
+        "l2_read": 6144,
+        "l2_write": 1024,
+        "hbm_read": 32,
+        "hbm_writeback": 0
+      },
+      {
+        "blocks": 16,
+        "l2_read": 6144,
+        "l2_write": 1024,
+        "hbm_read": 32,
+        "hbm_writeback": 0
+      }
+    ]
+  },
+  "warm": {
+    "hardware_id": "declared-100TF-2000GBps-uncalibrated-v1",
+    "strategy_basis": "kernel-wave-v1/impl:19:declared-example-v1/declared/output_tile_per_block/fp16/fp32/tile2x2x2/threads128/stages2/smem16384/regs32/reload_operands/source:0:",
+    "cache_state": "warm",
+    "m": 8,
+    "n": 24,
+    "k": 8,
+    "batch_count": 1,
+    "l2_to_hbm_bandwidth": 4,
+    "waves": [
+      {
+        "blocks": 16,
+        "l2_read": 6144,
+        "l2_write": 1024,
+        "hbm_read": 0,
+        "hbm_writeback": 0
+      },
+      {
+        "blocks": 16,
+        "l2_read": 6144,
+        "l2_write": 1024,
+        "hbm_read": 0,
+        "hbm_writeback": 0
+      },
+      {
+        "blocks": 16,
+        "l2_read": 6144,
+        "l2_write": 1024,
+        "hbm_read": 0,
+        "hbm_writeback": 0
+      }
+    ]
+  }
+}

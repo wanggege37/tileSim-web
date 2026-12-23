@@ -71,6 +71,8 @@ Agent Harness 阶段 5 local-dev 批处理已通过 `LOCAL_PHASE5_PASS`，但仍
 
 ### 功能说明（`features/`）
 
+- [跨 Agent 安装与首次使用方案](features/workbuddy/WORKBUDDY_SKILL_ONBOARDING_PLAN.md) 从 WorkBuddy 使用记录提炼通用流程，覆盖安装、站点检查、授权与验收。
+
 - [`execution/OPERATOR_KERNEL_CURRENT_BASELINE.md`](features/execution/OPERATOR_KERNEL_CURRENT_BASELINE.md)：算子 / Kernel / TileLang / execution partition 的正式 Run Intake、真实 CLI 路径、证据回放和范围限制。
 
 - [`evidence-agent/F9_EVIDENCE_AGENT_USER_GUIDE.md`](features/evidence-agent/F9_EVIDENCE_AGENT_USER_GUIDE.md)：Evidence Agent 使用指南。
@@ -90,6 +92,11 @@ Agent Harness 阶段 5 local-dev 批处理已通过 `LOCAL_PHASE5_PASS`，但仍
 - [内网多人服务核查与验收基线](deployment/MULTIUSER_SECURITY_CURRENT_BASELINE.md) 记录内网自助注册方案、5175 主机复核、发布包校验、目标机仿真与异机恢复实测、基础设施依赖、逐阶段验收及回滚预案。实施状态以此基线与交接记录为准。
 
 - [`deployment/MULTIUSER_SECURITY_AND_DURABLE_STORAGE_ROADMAP_2026-12-13.md`](deployment/MULTIUSER_SECURITY_AND_DURABLE_STORAGE_ROADMAP_2026-12-13.md)：从当前单机文件记录逐步改造成内网多人服务的 HTTPS、身份、个人隔离和后台只读权限、PostgreSQL、工件存储、备份恢复和无历史数据迁移路线图。
+
+- [5175 后端与前端功能对齐清单](architecture/BACKEND_WEB_ALIGNMENT_6cc17c33.md) 汇总 6cc17c33 版本的实测差异、优先级、接入条件和验收用例。
+- [前端分阶段对接与页面设计决策](architecture/FRONTEND_INTEGRATION_PLAN.md) 将 20 项差距分配到阶段 0–6，明确页面归属、交付次序与验收标准。
+- [前端对接接口手册](architecture/FRONTEND_INTEGRATION_API.md) 分列 5175 业务接口、5176 管理接口与待实施契约。
+- [后端发布与前端变更感知改造计划](architecture/BACKEND_RELEASE_FRONTEND_AWARENESS_PLAN.md) 基于线上 5175/5176 状态规划提交差异、兼容检查、影响摘要和工作台版本刷新。
 
 - [`architecture/FRONTEND_PROTOTYPE_DESIGN.md`](architecture/FRONTEND_PROTOTYPE_DESIGN.md)：桌面端页面职责、关键流程线框、交互状态和原型验收草案。
 - [`architecture/UI_REDESIGN_ROADMAP_2026-11-30.md`](architecture/UI_REDESIGN_ROADMAP_2026-11-30.md)：仿真实验台全面 UI/UX 改造路线图，涵盖信息架构、视觉系统、可视化、分阶段交付、可访问性和验收矩阵。

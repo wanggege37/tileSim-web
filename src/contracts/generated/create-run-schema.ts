@@ -47,6 +47,21 @@ export const createRunRequestSchema = {
         },
       ],
     },
+    workload_intake: {
+      type: "object",
+      additionalProperties: false,
+      required: ["preview_id", "input_sha256"],
+      properties: {
+        preview_id: {
+          type: "string",
+          pattern: "^[a-f0-9]{32}$",
+        },
+        input_sha256: {
+          type: "string",
+          pattern: "^[a-f0-9]{64}$",
+        },
+      },
+    },
     trace_package_id: {
       type: "string",
       pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
@@ -56,6 +71,26 @@ export const createRunRequestSchema = {
     },
   },
   allOf: [
+    {
+      if: {
+        required: ["workload_intake"],
+      },
+      then: {
+        properties: {
+          scenario_id: {
+            const: "s1_des_example",
+          },
+          fidelity_policy: {
+            const: "des",
+          },
+          custom_inputs: false,
+          overrides: false,
+          trace_package_id: false,
+          execution_input: false,
+          design_space_candidates: false,
+        },
+      },
+    },
     {
       if: {
         properties: {

@@ -202,9 +202,7 @@ export function buildExperimentRequest(options: BuildExperimentRequestOptions): 
     throw new ExperimentRequestError("PD disaggregation requires requested DES fidelity.", "/fidelity_policy");
   }
   if (
-    ["kernel_strategy_example", "tilelang_source_example", "execution_partition_example"].includes(
-      form.scenario_id,
-    ) &&
+    ["kernel_strategy_example", "tilelang_source_example", "execution_partition_example"].includes(form.scenario_id) &&
     form.fidelity_policy !== "des"
   ) {
     throw new ExperimentRequestError("这个执行场景需要请求精度为 DES。", "/fidelity_policy");
@@ -368,6 +366,7 @@ export function resolveExperimentErrorPointer(
     "/gpu_participation_mode",
     "/run_name",
     "/input_mode",
+    "/workload_intake",
     "/trace_package_id",
   ]);
   if (exactPointers.has(fieldPath)) return { fieldPath, controlPointer: fieldPath, fieldId: null };

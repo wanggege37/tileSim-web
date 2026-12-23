@@ -8,6 +8,7 @@ strict, allow-listed execution surface for the local TileSimCLI binary.
 from __future__ import annotations
 
 import hashlib
+import tempfile
 import json
 import math
 import os
@@ -30,7 +31,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from api import claude_code, responses
 from infra import identity
 from repositories import runs as run_repository
-from services import execution
+from services import execution, workloads
 from services import evidence_agent as evidence_agent_service
 from services import capability_catalog
 from services import run_intake as run_intake_service
@@ -623,6 +624,12 @@ def backend_identity() -> dict:
     return identity.backend_identity(TILESIM_ROOT, TILESIM_CLI, DEPLOYMENT_MANIFEST)
 
 
+def public_availability() -> dict:
+    cli_ready = TILESIM_CLI.is_file() and os.access(TILESIM_CLI, os.X_OK)
+    return {"product": "tilesim", "protocol": 1,
+            "execution_ready": bool(cli_ready and backend_identity()["versions_match"])}
+
+
 def harness_backend_identity() -> dict:
     """Stable non-path backend identity exposed to Harness contracts."""
     value = backend_identity()
@@ -630,7 +637,18 @@ def harness_backend_identity() -> dict:
 
 
 def runtime_capabilities() -> dict:
-    return identity.runtime_capabilities(TILESIM_CLI)
+    result = identity.runtime_capabilities(TILESIM_CLI)
+    result["experiment_preview"] = True
+    result["workload_intake"] = workloads.available(TILESIM_ROOT, TILESIM_CLI, backend_identity())
+    # Older engines silently ignore unknown override keys. Only advertise the
+    # controls when the matched engine implements the routed validation path.
+    module = TILESIM_ROOT / "src/S6_Fabric/ModularFabric.cpp"
+    try:
+        supported = "INVALID_ROUTED_LINK_OUTAGE" in module.read_text(encoding="utf-8")
+    except OSError:
+        supported = False
+    result["routed_contention"] = supported and bool(backend_identity()["versions_match"])
+    return result
 
 
 def agent_orchestration_capability_release_metadata() -> dict:
@@ -4575,10 +4593,21 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 return harness_error(self, error)
         if path == "/api/manifest":
             return write_json(self, HTTPStatus.OK, api_manifest())
+        if path == "/api/public/availability":
+            return write_json(self, HTTPStatus.OK, public_availability())
+        if path == "/api/workload-resources":
+            if not workloads.available(TILESIM_ROOT, TILESIM_CLI, backend_identity()):
+                return write_json(self, HTTPStatus.OK, {"items": []})
+            try:
+                items = workloads.catalog(TILESIM_ROOT, TRACE_PACKAGE_ROOT)
+                return write_json(self, HTTPStatus.OK, {"items": items})
+            except (ValueError, TypeError, OSError, KeyError):
+                return write_error(self, 503, "workload_unavailable", "Workload resources unavailable.", retryable=True)
         if path == "/api/health":
             identity = backend_identity()
             cli_available = TILESIM_CLI.is_file() and os.access(TILESIM_CLI, os.X_OK)
             return write_json(self, HTTPStatus.OK, {
+                "cancel_backend_identity": harness_backend_identity(),
                 "cli_available": cli_available,
                 "execution_ready": cli_available and identity["versions_match"],
                 "tilesim_root_available": TILESIM_ROOT.is_dir(),
@@ -5021,6 +5050,55 @@ class BridgeHandler(SimpleHTTPRequestHandler):
         _remember_bridge_server(self)
         path = urlparse(self.path).path
         parts = path.strip("/").split("/")
+        if path == "/api/workload-intakes/preview":
+            try:
+                document = harness_json_body(self, reject_duplicates=True)
+                if not workloads.available(TILESIM_ROOT, TILESIM_CLI, backend_identity()):
+                    raise workloads.StalePreview()
+                result = workloads.preview(TILESIM_ROOT, (harness_principal(self)[0], harness_workspace(self)),
+                                           harness_backend_identity(), SCHEMA_SET_REVISION, document,
+                                           cli=TILESIM_CLI, package_root=TRACE_PACKAGE_ROOT)
+                return write_json(self, HTTPStatus.OK, result)
+            except HarnessContractError as error:
+                return harness_error(self, error)
+            except workloads.StalePreview:
+                return write_error(self, 409, "workload_changed", "Refresh the workload catalog.", retryable=False)
+            except (OSError, TypeError, ValueError, KeyError):
+                return write_error(self, 400, "invalid_workload", "Invalid workload resource.", retryable=False)
+        if path == "/api/experiments/preview":
+            try:
+                document = harness_json_body(self, reject_duplicates=True)
+                command = validate_run_request(
+                    document, scenario_ids=set(SCENARIOS), fidelity_policies=ALLOWED_FIDELITY_POLICIES,
+                    gpu_participation_modes=ALLOWED_GPU_PARTICIPATION_MODES, capabilities=runtime_capabilities())
+                if command.trace_package_id:
+                    raise RequestValidationError("Use package inspection.", "/trace_package_id")
+                scenario = SCENARIOS[command.scenario_id]
+                with tempfile.TemporaryDirectory(prefix="tilesim-preview-") as temp:
+                    inputs = (materialize_custom_inputs(Path(temp), scenario, command.custom_inputs)
+                              if command.custom_inputs is not None
+                              else materialize_inputs(Path(temp), scenario, command.overrides))
+                    graph = read_json_file(inputs["topology"])["topology"]
+                models = {item["module_name"]: item.get("override_params", {}) for item in graph["module_bindings"]}
+                grouped = {}
+                for link in graph.get("links", []):
+                    grouped.setdefault(link["domain_id"], []).append(link)
+                rows = [dict(domain_id=d["domain_id"], module_binding=d["module_binding"],
+                             override_params=models[d["module_binding"]], links=grouped.get(d["domain_id"], []))
+                        for d in graph["domains"]]
+                payload = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+                return write_json(self, HTTPStatus.OK, dict(
+                    schema_set_revision=SCHEMA_SET_REVISION, backend_identity=harness_backend_identity(),
+                    input_sha256=hashlib.sha256(payload).hexdigest(), domains=rows))
+            except HarnessContractError as error:
+                return harness_error(self, error)
+            except ValueError as error:
+                validation = request_validation_error(error, "/custom_inputs")
+                return write_error(self, HTTPStatus.BAD_REQUEST, "invalid_run_request", str(error),
+                                   field_path=validation.field_path, retryable=False)
+            except (OSError, KeyError):
+                return write_error(self, HTTPStatus.SERVICE_UNAVAILABLE, "preview_unavailable",
+                                   "Topology preview unavailable.", retryable=True)
         if path == "/api/operator-execution/validate":
             if not week7_operation_lock.acquire(blocking=False):
                 return write_error(self, HTTPStatus.TOO_MANY_REQUESTS, "operator_execution_busy", "Bridge CLI slot is busy", retryable=True)
@@ -5185,8 +5263,16 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 )
             return write_json(self, HTTPStatus.OK, replay_response)
 
+        workload = None
         try:
             capabilities = runtime_capabilities()
+            if "workload_intake" in request:
+                if not capabilities.get("workload_intake"):
+                    raise workloads.StalePreview()
+                workload = workloads.resolve(TILESIM_ROOT, (harness_principal(self)[0], harness_workspace(self)),
+                                             harness_backend_identity(), SCHEMA_SET_REVISION, request,
+                                             package_root=TRACE_PACKAGE_ROOT)
+                request = {k: v for k, v in request.items() if k != "workload_intake"}
             command = validate_run_request(
                 request,
                 scenario_ids=set(SCENARIOS),
@@ -5217,6 +5303,13 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 trace = read_json_file(SCENARIOS[scenario_id]["trace"])
                 if trace:
                     execution.validate_template_kv_admission(trace, runtime)
+        except workloads.StalePreview:
+            return write_error(self, 409, "workload_preview_expired", "Refresh the workload preview.",
+                               field_path="/workload_intake", retryable=False)
+        except HarnessContractError as error:
+            return harness_error(self, error)
+        except (OSError, KeyError, TypeError):
+            return write_error(self, 400, "invalid_workload", "Invalid workload resource.", retryable=False)
         except (ValueError, json.JSONDecodeError) as error:
             validation = request_validation_error(error)
             return write_error(
@@ -5343,6 +5436,9 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                         "backend_identity": harness_backend_identity(),
                         "schema_set_revision": SCHEMA_SET_REVISION,
                     }
+                    if workload is not None:
+                        metadata.update(input_mode="workload", workload_resource=workload["item"],
+                                        workload_input_sha256=workload["input_sha256"], design_space_mode="not_applicable")
                     if trace_package_inspection is not None:
                         metadata["trace_package"] = {
                             "package_id": trace_package_inspection["package_id"],
@@ -5396,7 +5492,14 @@ class BridgeHandler(SimpleHTTPRequestHandler):
             )
 
         try:
-            if trace_package_candidate is not None and trace_package_inspection is not None:
+            if workload is not None:
+                topology = json.loads(workload["topology"])
+                execution.bind_topology_contract(topology, run_id, default_source_mode="synthetic_trace")
+                path = run_dir / "input-topology.json"
+                path.write_text(json.dumps(topology, ensure_ascii=False, indent=2), encoding="utf-8")
+                resolved_scenario = dict(SCENARIOS[scenario_id], trace=run_dir / "input-runtime-trace.json",
+                                         topology=path, execution_source_mode="synthetic_trace", workload=workload)
+            elif trace_package_candidate is not None and trace_package_inspection is not None:
                 resolved_scenario = materialize_trace_package_inputs(
                     run_dir,
                     SCENARIOS[scenario_id],

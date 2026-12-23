@@ -723,6 +723,9 @@ export function buildMetricsCoverage(bundle: ReportBundle): CoverageGroup[] {
             { key: "tpot_ps_source", label: "tpot_ps_source" },
             { key: "end_to_end_latency_ps_source", label: "end_to_end_latency_ps_source" },
             { key: "network_wait_ps", label: "network_wait_ps", numeric: true },
+            { key: "noncollective_network_wait_ps", label: "noncollective_network_wait_ps", numeric: true },
+            { key: "network_wait_overlap_ps", label: "network_wait_overlap_ps", numeric: true },
+            { key: "network_backpressure_is_alias", label: "network_backpressure_is_alias" },
             { key: "network_backpressure_ps", label: "network_backpressure_ps", numeric: true },
             { key: "kv_wait_ps", label: "kv_wait_ps", numeric: true },
             { key: "kv_allocation_wait_ps", label: "kv_allocation_wait_ps", numeric: true },
@@ -773,7 +776,16 @@ export function buildMetricsCoverage(bundle: ReportBundle): CoverageGroup[] {
                 cell(scope, "tpot_ps_source", entry.tpot_ps_source),
                 cell(scope, "end_to_end_latency_ps_source", entry.end_to_end_latency_ps_source),
                 cell(scope, "network_wait_ps", entry.network_wait_ps, picoseconds, { numeric: true }),
-                cell(scope, "network_backpressure_ps", entry.network_backpressure_ps, picoseconds, { numeric: true }),
+                cell(scope, "noncollective_network_wait_ps", entry.noncollective_network_wait_ps, picoseconds, {
+                  numeric: true,
+                }),
+                cell(scope, "network_wait_overlap_ps", entry.network_wait_overlap_ps, picoseconds, { numeric: true }),
+                cell(scope, "network_backpressure_is_alias", entry.network_backpressure_is_alias, bool),
+                entry.network_backpressure_is_alias === true
+                  ? cell(scope, "network_backpressure_ps", "同总网络等待")
+                  : cell(scope, "network_backpressure_ps", entry.network_backpressure_ps, picoseconds, {
+                      numeric: true,
+                    }),
                 cell(scope, "kv_wait_ps", entry.kv_wait_ps, picoseconds, { numeric: true }),
                 cell(scope, "kv_allocation_wait_ps", entry.kv_allocation_wait_ps, picoseconds, { numeric: true }),
                 cell(scope, "kv_pressure_wait_ps", entry.kv_pressure_wait_ps, picoseconds, { numeric: true }),

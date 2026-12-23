@@ -5,25 +5,15 @@
     "openapi": "../../bridge/contracts/openapi.json",
     "api_version": "tilesim.bridge.api.v1",
     "web_revision": "929839eb254ff115a10eba53410a70283636276d",
-    "schema_set_revision": "sha256:9b893176ea2a76e2cf5c4303c09e5f740ae924d521567d437ae390906aa047b8"
+    "schema_set_revision": "sha256:321ad15abd0648ce2a137cc90227263f63a56ab4a8c2363db7cf59738aae911f"
   },
   "capabilities": {
-    "auth.login": {
-      "summary": "终端或本地 Agent 发起配对，经网页授权后使用 CLI，最长 10 分钟。",
-      "transport": "composite",
-      "effect": "write",
-      "generation": "manual",
-      "operation_ids": [
-        "cliSession",
-        "logoutCli"
-      ],
-      "contract_only_operation_ids": [
-        "approveCli",
-        "revokeAllCli"
-      ],
-      "requirements": [
-        "本地 Agent 使用 --agent，内网 HTTP 试用另加 --http-trial，本机个人版另加 --local-personal。只批准本人发起的任务。令牌仅留进程内存，输入 exit 撤销授权。"
-      ]
+    "site.check": {
+      "summary": "检查站点连通性、工具兼容性和仿真就绪状态，无需个人授权。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["publicAvailability"]
     },
     "site.doctor": {
       "summary": "核对 API 版本、契约修订、后端就绪和构建身份。",
@@ -109,8 +99,23 @@
         "按运行时规则提交适用的 DES 和 custom_inputs。"
       ]
     },
+    "run.simulate": {
+      "summary": "执行仿真，已绑定设备自动同步到网页账号。默认使用内置推理示例，--input 指定参数，--output 保存回放，--validate-only 仅校验。",
+      "transport": "bridge",
+      "effect": "compute",
+      "generation": "explicit",
+      "operation_ids": ["directSimulation", "submitSkillSimulation"],
+      "requirements": ["结果保留本机历史。绑定后使用签名提交，失败不得回退到匿名执行或自动重试。"]
+    },
+    "run.template": {
+      "summary": "直接读取内置推理或 PD 分离的合成示例，可指定 --scenario-id。",
+      "transport": "bridge",
+      "effect": "read",
+      "generation": "default",
+      "operation_ids": ["directTemplate"]
+    },
     "run.create": {
-      "summary": "提交一次仿真并返回运行标识。",
+      "summary": "在工作区持久保存一次仿真并返回运行标识。直接仿真用 run simulate。",
       "transport": "bridge",
       "effect": "write",
       "generation": "explicit",
@@ -119,7 +124,7 @@
       "requirements": ["保留 Idempotency-Key。", "断线重试复用原键和同一规范化请求。", "成功受理后记录 run_id。"]
     },
     "run.list": {
-      "summary": "查询站点返回的最近运行，可用 --status 筛选后以 --limit 限制条数。",
+      "summary": "查询最近运行，个人站点读取本机历史，可用 --status 筛选后以 --limit 限制条数。",
       "transport": "bridge",
       "effect": "read",
       "generation": "default",

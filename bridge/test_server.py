@@ -1057,6 +1057,31 @@ class F8ExperimentDescriptorContractTest(unittest.TestCase):
         self.assertTrue(capabilities["dependencies"]["verilator_cycle"]["available"])
         self.assertFalse(capabilities["run_surface"]["cycle_hotspot_request_available"])
 
+    def test_routed_bindings_and_fault_references(self):
+        inputs = valid_custom_inputs()
+        graph = inputs["topology"]["topology"]
+        graph["links"] = [{"link_id": "L0", "domain_id": "su0", "src_device": "gpu0", "dst_device": "gpu0"}]
+        binding = graph["module_bindings"][0]
+        params = binding["override_params"]
+        for mode in ("domain", "directed_link", "endpoint_port"):
+            params["contention_scope"] = mode
+            self.assertEqual(server.validate_custom_inputs(inputs), inputs)
+        params.update(outage_link_id="L0", outage_begin_ps="9007199254740993",
+                      outage_end_ps="9007199254740994", outage_timeout_ps="1")
+        self.assertEqual(server.validate_custom_inputs(inputs), inputs)
+        for field, value in (("outage_link_id", "gone"), ("outage_begin_ps", 1),
+                             ("outage_end_ps", "1"), ("outage_timeout_ps", "0"),
+                             ("outage_timeout_ps", str(2**64)), ("contention_scope", "domain")):
+            with self.subTest(field=field, value=value):
+                original = params[field]
+                params[field] = value
+                with self.assertRaises(server.RequestValidationError):
+                    server.validate_custom_inputs(inputs)
+                params[field] = original
+        binding["module_name"] = graph["domains"][0]["module_binding"] = "generic_scale_up_analytical"
+        with self.assertRaisesRegex(ValueError, "UNPROFILED_GENERIC_DES"):
+            server.validate_custom_inputs(inputs)
+
     def test_custom_inputs_are_closed_and_do_not_upgrade_source_mode(self) -> None:
         inputs = valid_custom_inputs()
         self.assertEqual(server.validate_custom_inputs(inputs), inputs)
@@ -1326,6 +1351,19 @@ class BridgeApiContractTest(unittest.TestCase):
             ),
         ):
             return self.request("/api/runs", headers, method="POST", payload=payload)
+
+    def test_availability_exposes_only_basic_readiness(self) -> None:
+        with mock.patch.object(server, "TILESIM_CLI", Path(os.sys.executable)):
+            for ready in (False, True):
+                with mock.patch.object(server, "backend_identity", return_value={
+                    "versions_match": ready, "source_revision": "private", "tilesim_root": "local"
+                }):
+                    status, payload, headers = self.request("/api/public/availability")
+                    self.assertEqual(status, 200)
+                    self.assertEqual(payload, {"product": "tilesim", "protocol": 1, "execution_ready": ready})
+                    self.assertEqual(headers["X-TileSim-API-Version"], server.API_VERSION)
+                    self.assertEqual(headers["X-TileSim-Schema-Set-Revision"], server.SCHEMA_SET_REVISION)
+        self.start_execution_mock.assert_not_called()
 
     def test_manifest_exposes_version_revision_and_request_id(self) -> None:
         status, payload, headers = self.request(
@@ -2340,6 +2378,120 @@ class BridgeApiContractTest(unittest.TestCase):
             scheduler["error"]["field_path"],
             "/overrides/runtime/batch_scheduler",
         )
+
+    def test_registered_workload_preview_binds_owner_resource_and_revision(self):
+        root = Path(self.temporary_directory.name) / "source"
+        examples = root / "docs/examples"
+        for name in server.workloads.RESOURCES:
+            path = examples / name
+            path.mkdir(parents=True)
+            (path / "workload.json").write_text(json.dumps({
+                "requests": [{"request_id": "req-a"}], "dense_execution": {"model_id": "model"},
+                "trace_provenance": {"source_mode": "synthetic_trace"}}))
+        topology = examples / "dense_timing/topology.json"
+        topology.write_text(json.dumps(valid_custom_inputs()["topology"]))
+        headers = {"Content-Type": "application/json"}
+        with (mock.patch.object(server, "TILESIM_ROOT", root),
+              mock.patch.object(server.workloads, "available", return_value=True),
+              mock.patch.object(server, "runtime_capabilities", return_value={"workload_intake": True}),
+              mock.patch.object(server, "TILESIM_CLI", CLI_STANDIN),
+              mock.patch.object(server, "backend_identity", return_value={"versions_match": True,
+                                                                         "backend_revision": "abc"})):
+            status, catalog, _ = self.request("/api/workload-resources")
+            self.assertEqual(status, 200)
+            self.assertEqual(len(catalog["items"]), 2)
+            item = catalog["items"][0]
+            resource = {k: item[k] for k in ("resource_id", "sha256")}
+            def check(body):
+                return self.request("/api/workload-intakes/preview", headers, method="POST", payload=body)
+            self.assertEqual(check(dict(resource, path="/tmp/unregistered"))[0], 400)
+            self.assertEqual(check(dict(resource, sha256="0"*64))[0], 409)
+            status, result, _ = check(resource)
+            self.assertEqual(status, 200, result)
+            self.assertNotIn(str(root), json.dumps(result))
+            self.assertEqual(self.request("/api/runs")[1]["runs"], [])
+            body = {"scenario_id":"s1_des_example",
+                    "workload_intake":{k:result[k] for k in ("preview_id","input_sha256")}}
+            def submit(key, payload=body, **extra):
+                return self.request("/api/runs", {**headers, "Idempotency-Key":key, **extra},
+                                    method="POST", payload=payload)
+            self.assertEqual(submit("owner-0001", **{"X-TileSim-Workspace":"other"})[0], 409)
+            self.assertEqual(submit("owner-0002", **{"X-TileSim-Principal":"other"})[0], 409)
+            self.assertEqual(submit("modes-0001", dict(body, overrides={}))[0], 400)
+            with mock.patch.object(server, "SCHEMA_SET_REVISION", "other"):
+                self.assertEqual(submit("stale-0001")[0], 409)
+            with mock.patch.object(server.workloads.time, "time", return_value=result["expires_at"]+1):
+                self.assertEqual(submit("stale-0002")[0], 409)
+            original = topology.read_bytes()
+            topology.write_bytes(original + b" ")
+            self.assertEqual(submit("stale-0003")[0], 409)
+            topology.write_bytes(original)
+            status, created, _ = submit("fresh-0001")
+            self.assertEqual(status, 202, created)
+            self.assertEqual(created["input_mode"], "workload")
+            self.assertTrue(submit("fresh-0001")[1]["idempotent_replay"])
+            self.start_execution_mock.assert_called_once()
+            self.assertEqual(self.request("/api/runs")[1]["runs"][0]["workload_resource"], item)
+
+    def test_workload_catalog_rechecks_sealed_sources_and_preserves_large_seed(self):
+        from services import workload_resources as resources
+
+        root = Path(self.temporary_directory.name) / "registered"
+        examples = root / "docs/examples"
+        (examples / "dense_timing").mkdir(parents=True)
+        (examples / "dense_timing/topology.json").write_bytes(b'{"topology":{}}')
+        (examples / "modular_fabric_scenario.json").write_bytes(b'{"topology":{}}')
+        profile = dict(seed=2**64 - 1, request_count=4, model_id="model")
+        (examples / "s0_synthetic_workload.json").write_bytes(resources.encode(
+            dict(mode="synthetic", synthetic_profile=profile)))
+        records = [dict(record_id="sample", scenario="short", prompt_tokens=64, decode_tokens=1)]
+        doc = dict(schema_version="tilesim.empirical_workload.v1", seed=7, scenario="short", records=records,
+                   records_sha256=resources.sha(resources.encode(records)), dataset=dict(evidence_kind="synthetic_fixture"),
+                   workload_template=dict(mode="replay", requests=[dict(request_id="r")],
+                                          dense_execution=dict(model_id="model"),
+                                          trace_provenance=dict(source_mode="synthetic_trace")))
+        empirical = examples / "empirical_short.json"
+        empirical.write_bytes(resources.encode(doc))
+        synthetic, sampled = resources.catalog(root, None)
+        self.assertEqual(synthetic["seed"], str(2**64 - 1))
+        self.assertEqual(sampled["eligible_records"], 1)
+        identity = dict(backend_revision="test")
+        checked = server.workloads.preview(root, "account", identity, "schema",
+                                           {k: sampled[k] for k in ("resource_id", "sha256")},
+                                           cli=CLI_STANDIN, package_root=None)
+        request = dict(scenario_id="s1_des_example",
+                       workload_intake={k: checked[k] for k in ("preview_id", "input_sha256")})
+        snapshot = server.workloads.resolve(root, "account", identity, "schema", request, package_root=None)
+        records[0]["prompt_tokens"] += 1
+        empirical.write_bytes(resources.encode(doc))
+        self.assertEqual(resources.catalog(root, None), [synthetic])
+        with self.assertRaises(server.workloads.StalePreview):
+            server.workloads.resolve(root, "account", identity, "schema", request, package_root=None)
+        server.workloads.prepare(root, "run", root, CLI_STANDIN, snapshot)
+        self.assertEqual(json.loads((root / "source/workload.json").read_bytes())["records"][0]["prompt_tokens"], 64)
+        self.assertEqual(json.loads((root / "config.json").read_bytes())["source"]["kind"], "empirical")
+
+    def test_registered_package_requires_submittable_synthetic_inspection(self):
+        from services import workload_resources as resources
+
+        for status, allowed, physical in (("invalid", True, "run"), ("valid", False, "run"), ("valid", True, "other")):
+            inspection = dict(inspect_status=status, submission_available=allowed, physical_run_id=physical,
+                              entry_boundary="S0", entry_trace_kind="s0_workload")
+            with mock.patch.object(resources.trace_packages, "inspect_candidate", return_value=inspection):
+                with self.assertRaises(ValueError):
+                    resources.check_package(Path("."), CLI_STANDIN, {"trace_package.json": b"{}"},
+                                            dict(package_id="test", identity=dict(physical_run_id="run")))
+
+    def test_topology_preview_does_not_submit(self):
+        before = self.request("/api/runs")[1]
+        body = {"scenario_id": "s1_des_example", "custom_inputs": valid_custom_inputs()}
+        status, preview, _ = self.request("/api/experiments/preview", {"Content-Type": "application/json"},
+                                          method="POST", payload=body)
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(preview["domains"][0]["override_params"]["bandwidth_gbps"], 450.0)
+        self.assertEqual(preview["schema_set_revision"], server.SCHEMA_SET_REVISION)
+        self.assertNotIn("run_id", preview)
+        self.assertEqual(self.request("/api/runs")[1], before)
 
     def test_create_run_rejects_mixed_input_modes_at_custom_inputs_pointer(self) -> None:
         status, payload, _ = self.create_run(

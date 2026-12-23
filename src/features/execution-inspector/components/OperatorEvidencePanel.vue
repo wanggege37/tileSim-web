@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../../../i18n";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { RouterLink, routeLocationKey, type LocationQuery } from "vue-router";
@@ -532,6 +533,12 @@ const deviceHostEvidence = computed(() => {
           >
         </p>
         <dl>
+          <template v-if="selected.attributes.kernel_memory_timing">
+            <dt>{{ t("访存计时方式") }}</dt>
+            <dd>{{ show(selected.attributes.kernel_memory_timing) }}</dd>
+            <dt>{{ t("缓存状态") }}</dt>
+            <dd>{{ show(selected.attributes.kernel_cache_state) }}</dd>
+          </template>
           <template v-for="key in detailKeys" :key="key"
             ><dt>{{ fieldLabel(key) }}</dt>
             <dd :title="evidenceValue(selected.attributes[key])">

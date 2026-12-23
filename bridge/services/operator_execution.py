@@ -118,13 +118,40 @@ def lower_source(source, root: Path, path: str):
         return json.loads(result.stdout)
 
 
+MEMORY_PRESET = "cpu-prefill-qkv-v1"
+MEMORY_SELECTOR = "prefill/norm_qkv"
+MEMORY_DIGEST = "sha256:ad2bdb6f8a99af7bc842a9430e3250964a7536c2d8b712df9762a7c3e288ab38"
+
+
+def materialize_kernel(kernel):
+    """Only expand reviewed native tables. Retain the compact selection in the input snapshot."""
+    result = copy.deepcopy(kernel)
+    for selector, operation in result["operations"].items():
+        strategy = operation["strategy"]
+        state = strategy.pop("memory_preset", None)
+        if state is None:
+            continue
+        path = "/execution_input/kernel_execution/operations/prefill~1norm_qkv/strategy/memory_preset"
+        folder = Path(__file__).resolve().parents[1] / "contracts/presets"
+        try:
+            basis = json.loads((folder / "scenario.json").read_bytes())
+            tables = json.loads((folder / "prefill-norm-qkv.json").read_bytes())
+            if (selector != MEMORY_SELECTOR or strategy != basis["strategy"]
+                    or kernel["hardware"] != basis["hardware"] or digest(tables) != MEMORY_DIGEST):
+                raise ValueError()
+            strategy["layered_memory"] = tables[state]
+        except (KeyError, ValueError, OSError, TypeError) as error:
+            raise RequestValidationError("Memory preset unavailable or incompatible with strategy and hardware.", path) from error
+    return result
+
+
 def prepare(value, root: Path):
     frozen = copy.deepcopy(value)
     dense = copy.deepcopy(frozen["dense_execution"])
     mode = frozen["mode"]
     summaries = []
     if mode == "kernel_strategy":
-        dense["kernel_execution"] = frozen["kernel_execution"]
+        dense["kernel_execution"] = materialize_kernel(frozen["kernel_execution"])
     elif mode == "tilelang_source":
         dense["tilelang_model_dtype"] = frozen["tilelang_model_dtype"]
         dense["tilelang_kernels"] = []
@@ -221,6 +248,17 @@ def consumption_error(envelope, mode, expected=None):
         missing = set(expected["kernel_execution"]["operations"]) - consumed
         if missing:
             return "Configured selectors were not consumed: " + ", ".join(sorted(missing)) + "; refusing fallback."
+        kernel = expected["kernel_execution"]
+        for row in records:
+            attrs = row["attributes"]
+            if attrs.get("kernel_strategy") != "explicit":
+                continue
+            selector = attrs.get("execution_phase", "") + "/" + attrs.get("operation_kind", "").rsplit("::", 1)[-1]
+            strategy = kernel["operations"].get(selector, {}).get("strategy", {})
+            state = strategy.get("memory_preset") if kernel.get("layered_memory_timing_enabled") else None
+            timing = "layered_bandwidth" if state else None
+            if attrs.get("kernel_cache_state") != state or attrs.get("kernel_memory_timing") != timing:
+                return f"Unexpected memory timing or cache state for {selector}; refusing fallback."
     if expected and mode == "tilelang_source":
         consumed = {row["attributes"].get("source_selection_id") for row in records if row["attributes"].get("source_kernel_sha256")}
         missing = {selection["selection_id"] for selection in expected["tilelang_kernels"]} - consumed
@@ -461,6 +499,18 @@ def _admit(key, examples, custom, cli, root, admission_lock):
                     try:
                         preflight(prepare(examples[mode], root), custom, cli=cli, root=root)
                         statuses[mode] = dict(status="available", reason="Isolated CLI admission and evidence consumption passed")
+                        if mode == "kernel_strategy":
+                            probe = copy.deepcopy(examples[mode])
+                            kernel = probe["kernel_execution"]
+                            kernel["layered_memory_timing_enabled"] = True
+                            try:
+                                for state in ("cold", "warm"):
+                                    kernel["operations"][MEMORY_SELECTOR]["strategy"]["memory_preset"] = state
+                                    preflight(prepare(probe, root), custom, cli=cli, root=root)
+                            except (ValueError, OSError, KeyError):
+                                pass  # The base Kernel mode remains usable without this optional feature.
+                            else:
+                                statuses[mode]["layered_memory_preset"] = MEMORY_PRESET
                     except (ValueError, OSError) as error:
                         statuses[mode] = dict(status="unavailable", reason=str(error))
             finally:

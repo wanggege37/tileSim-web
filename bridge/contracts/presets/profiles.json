@@ -1,0 +1,10 @@
+{
+  "schema": "tilesim.kernel_memory_profiles.v1",
+  "profiles": {
+    "declared-100TF-2000GBps-uncalibrated-v1": {
+      "sector_bytes": 32,
+      "warp_lanes": 32,
+      "l2_capacity_bytes": 4096
+    }
+  }
+}

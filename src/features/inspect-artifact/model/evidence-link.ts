@@ -28,6 +28,7 @@ const artifactAliases: Record<string, string> = {
   "runtime-summary": "runtime-summary",
   "runtime-requests": "runtime-requests",
   "runtime-analysis": "runtime-analysis",
+  "client-delivery": "client-delivery",
   "request-attribution": "request-attribution",
   "execution-replay": "execution-replay",
 };

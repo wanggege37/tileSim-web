@@ -27,7 +27,7 @@ import { useExplorationLock, useAgentExplorationQuery, ActiveExploration } from 
 
 const activeRoute = useRoute();
 const router = useRouter();
-const { state, initialize, synchronizeNavigation, notify } = useDashboard();
+const { state, initialize, synchronizeNavigation, refreshBridgeIfChanged, notify } = useDashboard();
 const dashboardInitialized = ref(false);
 const unsupported = computed(() => unsupportedSchemaReports(state.bundle));
 const rejectedUnsupported = computed(
@@ -128,9 +128,21 @@ watch(
   ([runId, requestId]) => evidenceSelection.synchronizeRoute(runId, requestId),
   { immediate: true },
 );
+let backendProbeTimer: ReturnType<typeof setInterval> | null = null;
+function probeBackendWhenVisible() {
+  if (document.visibilityState === "visible") void refreshBridgeIfChanged({ background: true });
+}
 onMounted(() => {
   void syncPage();
   if (!browserAssistant) void explorationLock.restore();
+  backendProbeTimer = setInterval(probeBackendWhenVisible, 60_000);
+  window.addEventListener("focus", probeBackendWhenVisible);
+  document.addEventListener("visibilitychange", probeBackendWhenVisible);
+});
+onBeforeUnmount(() => {
+  if (backendProbeTimer !== null) clearInterval(backendProbeTimer);
+  window.removeEventListener("focus", probeBackendWhenVisible);
+  document.removeEventListener("visibilitychange", probeBackendWhenVisible);
 });
 </script>
 

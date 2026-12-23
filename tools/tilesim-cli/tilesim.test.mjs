@@ -7,7 +7,9 @@ import {setTimeout as delay} from "node:timers/promises";
 import {test} from "node:test";
 import {promisify} from "node:util";
 import {fileURLToPath} from "node:url";
-import {readFileSync} from "node:fs";
+import {readFileSync, mkdtempSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
 
 const cli = fileURLToPath(new URL("./tilesim.mjs", import.meta.url));
 const catalog = JSON.parse(readFileSync(new URL("./commands.generated.json", import.meta.url)));
@@ -131,35 +133,73 @@ test("events delivers data while the SSE connection remains open", async t => {
   assert.deepEqual(await completion,[0,null]);
 });
 
-test("personal pairing defaults to HTTPS, even on loopback", async () => {
-  for (const [site, command, reason] of [
-    ["http://example.invalid", ["run", "list"], /require HTTPS/],
-    ["http://127.0.0.1", ["auth", "login"], /pairing requires HTTPS/],
-    ["https://example.invalid/path", ["auth", "login"], /site origin/],
-  ]) {
-    await assert.rejects(execute(process.execPath, [cli, "--base-url", site, ...command]),
-      error => error.code === 2 && reason.test(error.stderr) && !error.stderr.includes("Pairing code"));
-  }
+function readiness(res,ready=true,rev=catalog.schemaRevision){
+  res.writeHead(200,{"X-TileSim-API-Version":catalog.apiVersion,"X-TileSim-Schema-Set-Revision":rev});
+  res.end(JSON.stringify({product:"tilesim",protocol:1,execution_ready:ready}));
+}
+
+test("direct run never pairs, validates without submitting and checks replay hashes", async t => {
+  const folder = mkdtempSync(path.join(tmpdir(), "tilesim-direct-"));
+  t.after(() => rmSync(folder, {recursive:true, force:true}));
+  const output = path.join(folder, "replay.json");
+  const modes = [];
+  const run_id = "run-direct-test";
+  const schema_identity = "tilesim.execution_replay.v1";
+  const bytes = Buffer.from(JSON.stringify({run_id, schema_version:schema_identity}));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  let corrupt = true;
+  const base = await fixture(t, async (req, res) => {
+    assert.equal(req.headers.authorization, undefined);
+    assert.equal(req.headers.cookie, undefined);
+    if (req.url === "/api/public/availability") return readiness(res);
+    assert.equal(req.url, "/api/public/simulate");
+    assert.equal(req.method, "POST");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    assert.equal(JSON.parse(body).scenario_id, "s1_des_example");
+    const mode = req.headers["x-tilesim-mode"];
+    modes.push(mode);
+    if (mode === "validate") return res.end(JSON.stringify({valid:true, submitted:false}));
+    const record = {artifact_id:"execution-replay", content_status:"ready", contract_status:"supported",
+      schema_identity, bytes:bytes.length, sha256:corrupt ? "bad" : sha256};
+    res.end(JSON.stringify({ephemeral:true, run:{run_id, status:"completed", scenario_id:"s1_des_example"},
+      manifest:{run_id, schema_version:"tilesim.bridge.artifact_manifest.v2", api_version:catalog.apiVersion,
+        schema_set_revision:catalog.schemaRevision, artifacts:[record]},
+      artifacts:{"execution-replay":bytes.toString("base64")}}));
+  });
+  const invoke = (...args) => execute(process.execPath,[cli,...base,...args], {
+    env:{...process.env, HOME:folder, USERPROFILE:folder},
+  });
+  const call = (...args) => invoke("run","simulate",...args);
+  assert.equal(JSON.parse((await call("--validate-only")).stdout).submitted,false);
+  await assert.rejects(call("--output",output), /SHA-256 mismatch/);
+  corrupt = false;
+  const result = await call("--output",output);
+  assert.equal(result.stderr,"");
+  assert.equal(JSON.parse(result.stdout).replay.sha256,sha256);
+  assert.deepEqual(readFileSync(output),bytes);
+  await assert.rejects(call("--output",output), /new replay file/);
+  const copy = path.join(folder,"later.json");
+  await invoke("replay","read","--run-id",run_id,"--output",copy);
+  assert.deepEqual(readFileSync(copy),bytes);
+  assert.equal(JSON.parse((await invoke("run","summary","--run-id",run_id)).stdout).status,"completed");
+  await assert.rejects(invoke("auth","login"), /Unknown command/);
+  assert.deepEqual(modes,["validate","replay","replay"]);
 });
 
-test("local personal pairing is opt-in, restricted to an explicit numeric loopback origin and port", async () => {
-  for (const origin of ["http://127.0.0.1", "http://localhost:5184", "http://127.0.0.1:5184/", "https://example.invalid"]) {
-    await assert.rejects(execute(process.execPath, [cli, "--base-url", origin, "--local-personal", "auth", "login"]),
-      /exact local personal site/);
+test("site check uses only public availability and never assumes readiness",async t=>{
+  let mode="ok";
+  const base=await fixture(t,(req,res)=>{
+    assert.equal(req.url,"/api/public/availability");
+    assert.equal(req.headers.authorization,undefined);
+    if(mode==="html")return res.end("<html>Login</html>");
+    if(mode==="legacy"){res.writeHead(401);return res.end();}
+    readiness(res,mode!=="busy",mode==="stale"?"outdated":catalog.schemaRevision);
+  });
+  const call=()=>execute(process.execPath,[cli,...base,"site","check"]);
+  assert.equal(JSON.parse((await call()).stdout).state,"ready");
+  for(const [key,expected] of Object.entries({busy:"not_ready",legacy:"unsupported",stale:"incompatible",html:"unverified"})){
+    mode=key;
+    await assert.rejects(call(),error=>error.code===2 && JSON.parse(error.stdout).state===expected);
   }
-  await assert.rejects(execute(process.execPath, [cli, "--base-url", "http://127.0.0.1:5184", "--local-personal", "--http-trial", "auth", "login"]), /without --http-trial/);
-});
-
-test("HTTP trial pairing is explicit and limited to canonical private IPv4 origins", async () => {
-  const {siteOrigin} = await import("./login.mjs");
-  for (const site of ["http://10.1.2.3:5175", "http://172.31.1.2:9000", "http://192.168.0.1:8000"]) {
-    assert.equal(siteOrigin(site, true), site);
-    assert.throws(() => siteOrigin(site), /require HTTPS/);
-  }
-  for (const site of ["http://10.1.2.3:5175/", "http://10.1.2.3", "http://10.example:5175",
-      "http://172.32.0.1:5175", "http://127.0.0.1:5175", "http://user@10.1.2.3:5175", "https://10.1.2.3:5175"]) {
-    assert.throws(() => siteOrigin(site, true), /private IPv4/);
-  }
-  await assert.rejects(execute(process.execPath, [cli, "--base-url", "http://10.1.2.3:5175", "--http-trial", "run", "list"]),
-    /only available with auth login/);
 });

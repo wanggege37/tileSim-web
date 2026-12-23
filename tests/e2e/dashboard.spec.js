@@ -317,7 +317,8 @@ test("workbench keeps bounded real-value previews and accessible analysis paths"
   await performance.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`/metrics?run=${runId}`);
-  await expect(page.getByRole("heading", { name: "Performance and bottlenecks", level: 1 })).toBeVisible();
+  await expect(page.locator(".app-header h1")).toHaveText("Performance and bottlenecks");
+  await expect(page.locator(".metrics-view [data-help-anchor='metrics-heading']")).toBeVisible();
   expect(failures).toEqual([]);
 });
 
@@ -844,6 +845,9 @@ const week7Orchestration = {
 
 function artifactFor(fixture, artifact) {
   return {
+    "request-attribution": fixture.onlineAttribution,
+    "client-delivery": fixture.clientDelivery,
+    "workload-evidence": fixture.workloadEvidence,
     "input-runtime-trace": fixture.inputs.runtime_trace,
     "input-topology": fixture.inputs.topology,
     "run-result": fixture.reports.run
@@ -864,6 +868,9 @@ function artifactFor(fixture, artifact) {
 
 function artifactManifestEntries(fixture) {
   const definitions = [
+    ["request-attribution", null],
+    ["client-delivery", null],
+    ["workload-evidence", null],
     ["input-runtime-trace", null],
     ["input-topology", null],
     ["run-result", "run"],
@@ -892,6 +899,9 @@ function artifactManifestEntries(fixture) {
         sha256: createHash("sha256").update(body).digest("hex"),
         schema_identity: value.contract_version || value.schema_version || "",
         contract_status: [
+          "tilesim.request_attribution.v1",
+          "tilesim.bridge.client_delivery.v1",
+          "tilesim.bridge.workload_evidence.v1",
           "wind_tunnel.run.v1alpha1",
           "design_space.report.v1alpha1",
           "tilesim.design_space_report.v1",
@@ -1418,12 +1428,77 @@ async function installFixtureApi(
         gpu_participation_modes: ["gpu_free"],
         model_ids: ["llama3-8b"],
       };
+    } else if (path === "/api/operator-execution" && fixture.operatorDescriptor) {
+      payload = fixture.operatorDescriptor;
+    } else if (path === "/api/workload-resources" && fixture.workloadEvidence) {
+      payload = {
+        items: [
+          fixture.workloadEvidence.resource,
+          {
+            ...fixture.workloadEvidence.resource,
+            resource_id: "other",
+            label: "Other",
+            kind: "synthetic",
+            seed: "18446744073709551615",
+          },
+          {
+            ...fixture.workloadEvidence.resource,
+            resource_id: "canonical",
+            label: "Canonical",
+            kind: "canonical",
+            physical_run_id: "run",
+          },
+          {
+            ...fixture.workloadEvidence.resource,
+            resource_id: "package",
+            label: "Package",
+            kind: "package",
+            physical_run_id: "sealed-demo",
+          },
+        ],
+      };
+    } else if (path === "/api/workload-intakes/preview" && fixture.workloadEvidence) {
+      payload = {
+        recovery: route.request().postDataJSON().recovery,
+        hardware: route.request().postDataJSON().hardware,
+        online_policy: route.request().postDataJSON().online_policy,
+        resource: fixture.workloadEvidence.resource,
+        preview_id: "b".repeat(32),
+        input_sha256: "c".repeat(64),
+        schema_set_revision: f8SchemaRevision,
+        expires_at: Math.floor(Date.now() / 1000) + 600,
+      };
     } else if (path === "/api/capabilities") {
       payload = capabilities;
     } else if (path === "/api/experiment-schema") {
       payload = createF8ExperimentDescriptor();
     } else if (path.startsWith("/api/templates/")) {
-      payload = { ...fixtureTemplate, scenario_id: path.slice("/api/templates/".length) };
+      payload = { ...(fixture.operatorTemplate ?? fixtureTemplate), scenario_id: path.slice("/api/templates/".length) };
+      if (capabilities.routed_contention) {
+        payload = structuredClone(payload);
+        const graph = payload.topology.topology;
+        graph.domains[0].module_binding = graph.module_bindings[0].module_name = "generic_scale_up_des";
+        graph.links = [
+          {
+            link_id: "L0",
+            domain_id: "su0",
+            src_device: "gpu0",
+            dst_device: "gpu1",
+            bandwidth_gbps: 100,
+            latency_us: 3,
+          },
+        ];
+      }
+    } else if (path === "/api/experiments/preview") {
+      const graph = route.request().postDataJSON().custom_inputs.topology.topology;
+      payload = {
+        schema_set_revision: f8SchemaRevision,
+        backend_identity: {},
+        input_sha256: "a".repeat(64),
+        domains: [
+          { ...graph.domains[0], links: graph.links, override_params: graph.module_bindings[0].override_params },
+        ],
+      };
     } else if (path === "/api/trace-packages") {
       payload = tracePackageCatalog;
     } else if (path === "/api/trace-packages/synthetic-package/inspect" && route.request().method() === "POST") {
@@ -1539,6 +1614,7 @@ async function installFixtureApi(
       contentType: "application/json",
       headers: [
         "/api/experiment-schema",
+        "/api/operator-execution",
         "/api/trace-packages",
         "/api/trace-packages/synthetic-package/inspect",
         "/api/agent/evidence-capabilities",
@@ -1625,6 +1701,73 @@ async function expectNoUnexpectedTextOverflow(page) {
   expect(offenders).toEqual([]);
 }
 
+test("stream delivery compares verified engine and client timestamps on demand", async ({ page }) => {
+  const fixture = fixtureCase("synthetic-s1-s6-complete");
+  const requests = {
+    schema_version: "tilesim.s1_runtime_request_summaries.v1",
+    run_id: runId,
+    requests: [
+      {
+        request_id: "delayed-text",
+        arrived: true,
+        arrival_time_ps: 0,
+        admitted: true,
+        admit_time_ps: 0,
+        first_batch_issue_time_ps: 0,
+        batch_issue_count: 4,
+        has_first_token_time: true,
+        first_token_time_ps: 45047049817,
+        completed: true,
+        completion_time_ps: 67193080005,
+        final_kv_tokens: 0,
+      },
+    ],
+  };
+  fixture.runtimeEvidence = { requests };
+  fixture.clientDelivery = {
+    schema_version: "tilesim.bridge.client_delivery.v1",
+    run_id: runId,
+    source: "synthetic_prediction",
+    clock_origin: "engine_simulation",
+    runtime_sha256: { "runtime-requests": createHash("sha256").update(JSON.stringify(requests)).digest("hex") },
+    requests: [
+      {
+        request_id: "delayed-text",
+        first_chunk_ps: 45297049817,
+        first_visible_ps: 60086604280,
+        last_delivery_ps: 67443080005,
+        has_tpot_sample: true,
+        tpot_ps: 2452158575,
+        ttft_ps: 60086604280,
+        end_to_end_latency_ps: 67443080005,
+      },
+    ],
+  };
+  let reads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/files/client-delivery")) reads++;
+  });
+  const errors = await openFixture(page, fixture, "execution");
+  const panel = page.getByRole("region", { name: "后端运行期证据" });
+  await expect(panel.getByRole("combobox")).toHaveValue("runtime-requests");
+  expect(reads).toBe(0);
+  await panel.getByRole("button", { name: "按需读取" }).click();
+  await panel.getByRole("button", { name: "引擎时间线 delayed-text" }).click();
+  const client = panel.locator(".client-track");
+  await expect(client).toContainText("首段可见文本");
+  await expect(client).toContainText("60086604280");
+  await expect(client).toContainText("45297049817");
+  await expect(client.locator(".client-rail i")).toHaveCount(3);
+  const link = client.getByRole("link", { name: "查看原始证据" });
+  await expect(link).toHaveAttribute("href", /evidence_artifact=client-delivery/);
+  await expect(link).toHaveAttribute("href", /requests%2F0|requests\/0/);
+  expect(reads).toBe(1);
+  await link.click();
+  await expect(page).toHaveURL(/evidence_artifact=client-delivery/);
+  await expect(page.getByText("Worker 已索引", { exact: false })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("runtime evidence fixture stays lazy, paged, run-bound, and deep-linkable", async ({ page }) => {
   const fixture = fixtureCase("synthetic-s1-s6-complete");
   const events = Array.from({ length: 27 }, (_, index) => ({
@@ -1669,7 +1812,22 @@ test("runtime evidence fixture stays lazy, paged, run-bound, and deep-linkable",
         monotonic_time_order: true,
         contiguous_logical_steps: true,
       },
-      requests: [],
+      requests: [
+        {
+          request_id: "fixture-request-0",
+          arrived: true,
+          arrival_time_ps: 0,
+          admitted: true,
+          admit_time_ps: 0,
+          first_batch_issue_time_ps: 0,
+          batch_issue_count: 1,
+          has_first_token_time: true,
+          first_token_time_ps: "9007199254740993",
+          completed: true,
+          completion_time_ps: "9007199254740993",
+          final_kv_tokens: 1,
+        },
+      ],
       events,
     },
   };
@@ -1689,6 +1847,15 @@ test("runtime evidence fixture stays lazy, paged, run-bound, and deep-linkable",
   await panel.getByRole("combobox", { name: "工件" }).selectOption("runtime-requests");
   await panel.getByRole("button", { name: "按需读取" }).click();
   await expect(panel).toContainText("逐请求集合为空（后端已提供空数组）");
+  await panel.getByRole("combobox", { name: "工件" }).selectOption("runtime-analysis");
+  await panel.getByRole("button", { name: "按需读取" }).click();
+  const trigger = panel.getByRole("button", { name: "引擎时间线 fixture-request-0" });
+  await trigger.click();
+  await expect(panel.locator(".engine-timeline")).toContainText("9007199254740993");
+  await expect(panel.locator(".engine-timeline")).toContainText("同刻事件");
+  await expect(panel.locator(".engine-rail i")).toHaveCount(2);
+  await trigger.click();
+  await expect(panel.locator(".engine-timeline")).toHaveCount(0);
   await panel.getByRole("combobox", { name: "工件" }).selectOption("runtime-events");
   await panel.getByRole("link", { name: "查看原始证据" }).first().click();
   await expect(page).toHaveURL(/evidence_artifact=runtime-events/);
@@ -1754,6 +1921,9 @@ test("synthetic evidence view is stable, accessible, and field-complete", async 
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   expect(browserFailures).toEqual([]);
   await page.getByRole("button", { name: "执行与资源", exact: true }).click();
+  const chart = page.locator(".layer-visualizations .execution-chart").first();
+  await chart.scrollIntoViewIfNeeded();
+  await expect(chart.locator("svg")).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(page).toHaveScreenshot(`synthetic-evidence-${testInfo.project.name}.png`, { fullPage: true });
 });
@@ -1927,6 +2097,9 @@ test("F6B request evidence stays run-bound across peer resources and S7-S9 pages
   await expect(panel.locator(".week8-execution-panel")).toContainText("partitioned_des");
   await expect(panel.locator(".week8-execution-panel")).toContainText("synthetic_trace");
   await panel.locator(".week8-execution-panel summary").click();
+  const chart = page.locator(".layer-visualizations .execution-chart").first();
+  await chart.scrollIntoViewIfNeeded();
+  await expect(chart.locator("svg")).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(page).toHaveScreenshot(`request-evidence-${testInfo.project.name}.png`, { fullPage: true });
 
@@ -2501,7 +2674,8 @@ test("reported latency and activity labels are legible in both appearances", asy
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") await page.getByRole("button", { name: "切换到深色模式" }).click();
     await expect(latency.locator("svg text", { hasText: /^34 µs$/ })).toBeVisible();
-    await expect(activity.locator("svg text", { hasText: /^62.5%$/ })).toBeVisible();
+    await activity.scrollIntoViewIfNeeded();
+    await expect(activity.locator("svg text", { hasText: /^62\.5%$/ })).toBeVisible();
     const selected = await page
       .locator(".nav-link.active")
       .evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
@@ -2813,7 +2987,8 @@ test("F8 experiment builder binds schema options, request preview, and exact err
   await expect(page.locator(".schema-control-group .field-help code")).toHaveCount(0);
 
   await page.locator("[role='tab'][data-module='fabric']").click();
-  const latency = page.locator('[data-field-path="/overrides/fabric/scale_out_latency_us"] input');
+  await expect(page.locator('[data-field-path="/overrides/fabric/scale_out_latency_us"] input')).toBeDisabled();
+  const latency = page.locator('[data-field-path="/overrides/fabric/scale_up_latency_us"] input');
   await latency.fill("1000");
   await expect(latency).toHaveAttribute("aria-invalid", "true");
   await expect(page.locator("#submit-readiness")).toHaveText("请修正请求中的输入错误");
@@ -2823,7 +2998,7 @@ test("F8 experiment builder binds schema options, request preview, and exact err
   await expect(page.locator(".request-preview-error code")).toBeVisible();
   await expect(page.locator(".schema-control-group .field-help code")).toHaveCount(0);
   await expect(page.locator("button.run-submit")).toBeDisabled();
-  await expect(page.locator(".request-preview-error code")).toHaveText("/overrides/fabric/scale_out_latency_us");
+  await expect(page.locator(".request-preview-error code")).toHaveText("/overrides/fabric/scale_up_latency_us");
 
   await latency.fill("4");
   await page.locator("[role='tab'][data-module='runtime']").click();
@@ -2918,6 +3093,15 @@ test("quick-control tab hosts the structured editors and swaps the submission ch
   await page.locator("[role='tab'][data-module='fabric']").click();
   await expect(page.locator(".domain-inventory")).toBeVisible();
   await expect(page.locator(".domain-inventory-row")).toHaveCount(1);
+  await expect(page.locator(".topology-editor__json")).toHaveCount(0);
+  await expect(page.locator(".fabric-models")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".schema-control-group")).toHaveCount(2);
+  const bandwidth = page.locator('[data-field-path="/overrides/fabric/scale_up_bandwidth_gbps"] input');
+  await bandwidth.fill("700");
+  await expect(page.locator(".experiment-request-preview pre")).toContainText('"bandwidth_gbps": 700');
+  await page.locator(".fabric-models > summary").click();
+  await expect(page.locator('[data-input-path$="/override_params/bandwidth_gbps"] input').first()).toHaveValue("700");
+  await page.locator(".fabric-models > summary").click();
   await page.locator(".domain-inventory .structured-block__header .button").click();
   await expect(page.locator(".domain-inventory-row")).toHaveCount(2);
   await expect(page.locator(".experiment-request-preview pre")).toContainText("su1");
@@ -3170,7 +3354,8 @@ for (const appearance of ["light", "dark"]) {
     ];
     const issues = [];
     for (const [route, ready, disclosure] of cases) {
-      await page.goto(`/${route}?run=${runId}`, { waitUntil: "networkidle" });
+      await page.goto(`/${route}?run=${runId}`, { waitUntil: "commit" });
+      await expect(page.locator('.app-shell[data-app-ready="true"]')).toBeVisible({ timeout: 30000 });
       await expect(page.locator(ready).first()).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-appearance", appearance);
       if (disclosure) {
@@ -3207,7 +3392,8 @@ for (const appearance of ["light", "dark"]) {
     ];
     const readings = [];
     for (const [route, ready] of routes) {
-      await page.goto(`/${route}?run=${runId}`, { waitUntil: "networkidle" });
+      await page.goto(`/${route}?run=${runId}`, { waitUntil: "commit" });
+      await expect(page.locator('.app-shell[data-app-ready="true"]')).toBeVisible({ timeout: 30000 });
       await expect(page.locator(ready).first()).toBeVisible();
       const controls = page.locator(
         'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
@@ -3326,7 +3512,8 @@ for (const appearance of ["light", "dark"]) {
     ];
     const issues = [];
     for (const route of routes) {
-      await page.goto(`/${route}`, { waitUntil: "networkidle" });
+      await page.goto(`/${route}`, { waitUntil: "commit" });
+      await expect(page.locator('.app-shell[data-app-ready="true"]')).toBeVisible({ timeout: 30000 });
       await expect(page.locator(".app-header h1")).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-appearance", appearance);
       const result = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
@@ -3397,6 +3584,9 @@ test("dark appearance preserves palette, chart readability, accessibility, and d
     expect(sample.opacity, `${sample.selector} should not fade evidence text`).toBe(1);
     expect(contrastRatio(sample.color, sample.background), `${sample.selector} contrast`).toBeGreaterThanOrEqual(4.5);
   }
+  const chart = page.locator(".layer-visualizations .execution-chart").first();
+  await chart.scrollIntoViewIfNeeded();
+  await expect(chart.locator("svg")).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(page).toHaveScreenshot(`dark-evidence-${testInfo.project.name}.png`, { fullPage: true });
 
@@ -3792,4 +3982,621 @@ test("an exploration bound to an old context revision stays read-only", async ({
   await expect(page.locator(".app-shell")).toHaveAttribute("data-exploration-context-expired", "true");
   await expect(page.locator("fieldset.experiment-page-lock")).toHaveAttribute("disabled", "");
   await expect(page.locator("#tilesim-agent-copilot")).toContainText("页面上下文已过期，页面仍保持锁定");
+});
+
+test("routed contention preview keeps exact outage times and never submits", async ({ page }) => {
+  const requests = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/runs") requests.push(r);
+  });
+  const errors = await openFixture(page, fixtureCase("synthetic-s1-s6-complete"), "experiment", {
+    capabilities: { ...f8Capabilities, routed_contention: true, experiment_preview: true },
+  });
+  await page.locator("[role='tab'][data-module='fabric']").click();
+  const panel = page.locator(".fabric-routing");
+  await expect(panel).toBeVisible();
+  await panel.getByLabel("竞争范围").selectOption("endpoint_port");
+  await panel.locator("summary").click();
+  await panel.getByLabel("故障类型").selectOption("outage_link_id");
+  await panel.getByLabel("故障目标").selectOption("L0");
+  for (const [i, value] of ["9007199254740993", "9007199254740994", "1"].entries())
+    await panel.locator("input").nth(i).fill(value);
+  const request = page.waitForRequest("**/api/experiments/preview");
+  await panel.getByRole("button", { name: "查看生效预览" }).click();
+  expect(
+    (await request).postDataJSON().custom_inputs.topology.topology.module_bindings[0].override_params.outage_begin_ps,
+  ).toBe("9007199254740993");
+  await expect(panel.locator(".preview")).toContainText("100 Gb/s");
+  for (const [width, height] of [
+    [1280, 720],
+    [1440, 900],
+    [1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  }
+  await panel.locator("input").last().fill("50");
+  await expect(panel.locator(".preview")).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test("layered memory keeps the selected table on collapse and submits only a preset", async ({ page }) => {
+  const fixture = fixtureCase("synthetic-s1-s6-complete");
+  const example = JSON.parse(readFileSync(new URL("../fixtures/operator-execution.json", import.meta.url), "utf8"));
+  example.examples.kernel_strategy.kernel_execution.operations["prefill/norm_qkv"].strategy.shared_bytes = 16384;
+  fixture.operatorTemplate = structuredClone(example.custom_inputs);
+  fixture.operatorTemplate.runtime_trace.requests[0].model_id = "llama3-8b";
+  fixture.operatorTemplate.runtime_trace.requests[0].prompt_tokens = 16;
+  fixture.operatorTemplate.runtime_trace.requests[0].kv_tokens = 17;
+  fixture.operatorDescriptor = {
+    ...example,
+    schema_version: "tilesim.bridge.operator_execution.v1",
+    schema_set_revision: f8SchemaRevision,
+    backend_identity: {
+      source_revision: "fixture-source",
+      build_revision: "fixture-source",
+      source_state_digest: "fixture-source-state",
+      build_state_digest: "fixture-source-state",
+      deployment_ref: "fixture:f1",
+    },
+    model_catalog: {
+      "llama3-8b": {
+        status: "available",
+        reason: "fixture",
+        dense_execution: { ...example.examples.kernel_strategy.dense_execution, model_id: "llama3-8b" },
+        authoring: example.authoring,
+        custom_inputs: fixture.operatorTemplate,
+        examples: {
+          ...example.examples,
+          kernel_strategy: {
+            ...example.examples.kernel_strategy,
+            dense_execution: { ...example.examples.kernel_strategy.dense_execution, model_id: "llama3-8b" },
+          },
+        },
+      },
+    },
+    modes: {
+      kernel_strategy: { status: "available", reason: "fixture", layered_memory_preset: "cpu-prefill-qkv-v1" },
+      tilelang_source: { status: "available", reason: "fixture" },
+      execution_partition: { status: "available", reason: "fixture" },
+    },
+  };
+  const submitted = [];
+  const errors = await openFixture(page, fixture, "experiment", {
+    tracePackageRunHandler: ({ request }) => submitted.push(request),
+  });
+  const steps = page.locator(".step-replacement");
+  await steps.locator("summary").first().click();
+  await steps.locator('[data-operation="norm_qkv"]').first().click();
+  await steps.locator('input[value="kernel_strategy"]').check();
+  await steps.getByRole("button", { name: "用分层访存示例替换请求与拓扑" }).click();
+  const memory = steps.locator(".memory-options");
+  await memory.locator("summary").click();
+  await memory.locator("select").selectOption("cold");
+  await expect(memory.getByRole("checkbox")).not.toBeChecked();
+  await memory.getByRole("checkbox").check();
+  await memory.locator("select").selectOption("warm");
+  const summary = steps.locator("summary").first();
+  await summary.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await summary.click();
+  await expect(memory).not.toBeVisible();
+  await summary.click();
+  await expect(memory.getByRole("checkbox")).toBeChecked();
+  await expect(memory.locator("select")).toHaveValue("warm");
+  await page.locator("button.run-submit").click();
+  await expect(page).toHaveURL("/overview?run=" + runId);
+  const kernel = submitted[0].execution_input.kernel_execution;
+  expect(kernel.layered_memory_timing_enabled).toBe(true);
+  const strategy = kernel.operations["prefill/norm_qkv"].strategy;
+  expect(strategy.memory_preset).toBe("warm");
+  expect(strategy).not.toHaveProperty("layered_memory");
+  expect(submitted[0].custom_inputs.runtime_trace.requests[0].prompt_tokens).toBe(8);
+  expect(errors).toEqual([]);
+});
+
+test("rank recovery binds the selected request and opens verified takeover events in replay", async ({ page }) => {
+  const digest = (data) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const events = {
+    schema_version: "tilesim.s1_runtime_event_trace.v1",
+    run_id: runId,
+    events: [{ kind: "decode_step", request_id: "q1", event_time_ps: 51290729 }],
+  };
+  const des_events = [
+    { event_kind: "rank_loss_detected", event_time_ps: 53290729 },
+    { event_kind: "rank_takeover_attempt", event_time_ps: 54290729 },
+    { event_kind: "runtime_resume", event_time_ps: 54290729 },
+  ];
+  const onlineAttribution = {
+    schema_version: "tilesim.request_attribution.v1",
+    run_id: runId,
+    evidence: { resource_operations: [], des_events },
+  };
+  const plan = { mode: "first", request_id: "q1", after_output_tokens: 2, failed_device: "gpu0" };
+  const recovery_profile = {
+    requests: ["q0", "q1"],
+    participants: ["gpu0", "gpu1"],
+    standby_device: "gpu2",
+    checkpoints: [1, 2],
+    detection_ps: 2000000,
+    attempt_ps: 1000000,
+    backoff_ps: 500000,
+    timeout_ps: 6000000,
+    max_attempts: 3,
+    pause_ps: 3000000,
+  };
+  const fixture = {
+    ...fixtureCase("synthetic-s1-s6-complete"),
+    runtimeEvidence: { events },
+    onlineAttribution,
+    workloadEvidence: {
+      run_id: runId,
+      schema_version: "tilesim.bridge.workload_evidence.v1",
+      resource: {
+        resource_id: "rank_recovery",
+        label: "Recovery",
+        kind: "workload",
+        request_count: 2,
+        bytes: 2008,
+        model_id: "dense-recovery",
+        sha256: "a".repeat(64),
+        recovery_profile,
+      },
+      execution: {
+        path: "model_calls",
+        engine: "vllm",
+        batch_source: "engine_selected",
+        issued_calls_by_phase: { prefill: 2 },
+      },
+      roles: { request: 2, batch: 0, iteration: 0, tile_execution: 0, kv_cache: 0, network_flow: 0 },
+      resolution: [],
+      input_sha256: "c".repeat(64),
+      recovery: {
+        plan,
+        events_sha256: digest(events),
+        attribution_sha256: digest(onlineAttribution),
+        before: ["gpu0", "gpu1"],
+        after: ["gpu2", "gpu1"],
+        affected: ["q0", "q1"],
+        outputs: { q0: 3, q1: 3 },
+        rows: [
+          { kind: "checkpoint", source: "runtime", index: 0, time_ps: 51290729 },
+          ...des_events.map((e, index) => ({ kind: e.event_kind, source: "des", index, time_ps: e.event_time_ps })),
+        ],
+      },
+    },
+  };
+  const submitted = [];
+  const errors = await openFixture(page, fixture, "experiment", {
+    capabilities: { ...f8Capabilities, workload_intake: true },
+    tracePackageRunHandler: ({ request }) => submitted.push(request),
+  });
+  await page.locator(".experiment-identity-panel .select-menu__trigger").first().click();
+  await page.getByRole("option", { name: "已登记工作负载" }).click();
+  const panel = page.locator(".workload-input"),
+    form = panel.locator(".recovery-plan"),
+    run = page.locator("button.run-submit");
+  async function check() {
+    const req = page.waitForRequest((r) => r.url().endsWith("/workload-intakes/preview"));
+    await panel.getByText("检查运行输入").click();
+    await expect(run).toBeEnabled();
+    return (await req).postDataJSON();
+  }
+  expect(await check()).not.toHaveProperty("recovery");
+  await form.locator("summary").click();
+  await form.getByLabel("恢复方式").selectOption("retry");
+  await expect(run).toBeDisabled();
+  await expect(form).toContainText("gpu2");
+  await form.getByLabel("触发请求").selectOption("q1");
+  await form.getByLabel("中断前已输出").selectOption("2");
+  await form.getByLabel("恢复方式").selectOption("retain");
+  await expect(form.getByLabel("失联设备")).toHaveCount(0);
+  expect((await check()).recovery).toEqual({ mode: "retain", request_id: "q1", after_output_tokens: 2 });
+  await form.getByLabel("恢复方式").selectOption("first");
+  await check();
+  await form.getByLabel("失联设备").selectOption("gpu0");
+  await expect(run).toBeDisabled();
+  expect((await check()).recovery).toEqual(plan);
+  await run.click();
+  await expect(page).toHaveURL("/overview?run=" + runId);
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]).not.toHaveProperty("recovery");
+  await page.goto("/execution?run=" + runId);
+  const timeline = page.locator(".recovery-timeline");
+  await expect(timeline).toContainText("gpu0 + gpu1 → gpu2 + gpu1");
+  await expect(timeline.getByRole("link", { name: "恢复事件原始记录" }).last()).toHaveAttribute(
+    "href",
+    /des_events.*2/,
+  );
+  await timeline.getByRole("link", { name: "53290729" }).click();
+  await expect(page).toHaveURL(/replay.*cursor_ps=53290729/);
+  await expect(page.locator(".replay-cursor-readout")).toContainText("53290729");
+  await timeline.locator("summary").click();
+  await expect(timeline.locator("tbody tr")).toHaveCount(4);
+  fixture.workloadEvidence.recovery.events_sha256 = "0".repeat(64);
+  await page.reload();
+  await expect(timeline.getByRole("alert")).toContainText("不匹配");
+  await expect(timeline.locator("table")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("dense hardware binds ranks to the preview and links raw device evidence", async ({ page }) => {
+  const digest = (data) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+
+  const onlineAttribution = {
+    schema_version: "tilesim.request_attribution.v1",
+    run_id: runId,
+    evidence: { resource_operations: [] },
+  };
+
+  const models = ["nvidia-a100-pcie-80gb", "nvidia-h100-sxm-80gb"];
+  const hardware_catalog = models.map((id, i) => ({
+    id,
+    memory_bytes: 80000000000,
+    bandwidth_GBps: i ? 3350 : 1935,
+    float16: i ? 989 : 312,
+    bfloat16: i ? 989 : 312,
+  }));
+  const catalog_sha256 = "b".repeat(64);
+  const devices = models.map((model, rank) => ({
+    model,
+    rank,
+    endpoint: "gpu" + rank,
+    call_id: "call",
+    device_memory_bytes: 76000000000,
+    peak_tflops: hardware_catalog[rank].float16,
+    memory_bandwidth_GBps: hardware_catalog[rank].bandwidth_GBps,
+    operation_index: rank,
+    start_time_ps: 12,
+    finished_last: rank === 0,
+    completion_time_ps: rank ? "9007199254740993" : "9007199254740994",
+  }));
+  onlineAttribution.evidence.resource_operations = devices.map((d) => ({ attributes: { placement_id: d.endpoint } }));
+  const fixture = {
+    ...fixtureCase("synthetic-s1-s6-complete"),
+
+    onlineAttribution,
+    workloadEvidence: {
+      run_id: runId,
+      schema_version: "tilesim.bridge.workload_evidence.v1",
+      resource: {
+        resource_id: "dense_timing",
+        label: "Dense",
+        kind: "workload",
+        hardware_catalog,
+        catalog_sha256,
+        copy_bandwidth_GBps: 100,
+        launch_overhead_ps: 2000000,
+        request_count: 2,
+        bytes: 512,
+        model_id: "llama3-8b",
+        sha256: "a".repeat(64),
+      },
+      execution: {
+        path: "model_calls",
+        engine: "vllm",
+        batch_source: "engine_selected",
+        semantic_profile_applied: true,
+        issued_calls_by_phase: { prefill: 2 },
+      },
+      roles: { request: 2, batch: 0, iteration: 0, tile_execution: 0, kv_cache: 0, network_flow: 0 },
+      resolution: [],
+      input_sha256: "c".repeat(64),
+
+      hardware: {
+        devices,
+        dtype: "float16",
+        reserve_gb: 4,
+        catalog_sha256,
+        calibration_status: "spec_only",
+        attribution_sha256: digest(onlineAttribution),
+      },
+    },
+  };
+  const submitted = [];
+  const errors = await openFixture(page, fixture, "experiment", {
+    capabilities: { ...f8Capabilities, workload_intake: true },
+    tracePackageRunHandler: ({ request }) => submitted.push(request),
+  });
+  await page.locator(".experiment-identity-panel .select-menu__trigger").first().click();
+  await page.getByRole("option", { name: "已登记工作负载" }).click();
+  const panel = page.locator(".workload-input");
+  const check = panel.getByText("检查运行输入");
+  const run = page.locator("button.run-submit");
+
+  async function preview() {
+    const req = page.waitForRequest((r) => r.url().endsWith("/workload-intakes/preview"));
+    await check.click();
+    await expect(run).toBeEnabled();
+    return (await req).postDataJSON();
+  }
+  expect(await preview()).not.toHaveProperty("hardware");
+  await panel.locator(".hardware-input summary").click();
+  const tp = panel.getByLabel("参与设备");
+  await tp.selectOption("1");
+  await expect(run).toBeDisabled();
+  await expect(panel.getByLabel("gpu1", { exact: true })).toHaveCount(0);
+  expect((await preview()).hardware.devices).toEqual(models.slice(0, 1));
+  await tp.selectOption("default");
+  expect(await preview()).not.toHaveProperty("hardware");
+  await tp.selectOption("2");
+  await preview();
+  await panel.getByLabel("gpu1", { exact: true }).selectOption(models[1]);
+  await expect(run).toBeDisabled();
+  await panel.getByLabel("计算精度").selectOption("float16");
+  await panel.getByLabel("每卡预留显存").selectOption("4");
+  expect((await preview()).hardware).toEqual({ devices: models, dtype: "float16", reserve_gb: 4 });
+  await run.click();
+  await expect(page).toHaveURL("/overview?run=" + runId);
+  expect(submitted[0]).not.toHaveProperty("hardware");
+  await page.goto("/execution?run=" + runId);
+  const report = page.locator(".device-placements");
+  await report.locator("summary").click();
+  await expect(report.locator("tbody tr")).toHaveCount(2);
+  await expect(report).toContainText("9007199254740993");
+  await expect(report.locator("tbody tr").first()).toContainText("此操作最后完成");
+  await expect(report.getByRole("link", { name: "设备操作记录" }).last()).toHaveAttribute(
+    "href",
+    /resource_operations.*1/,
+  );
+  expect(errors).toEqual([]);
+});
+
+test("online scheduling preflight binds controls and filters verified batch membership", async ({ page }) => {
+  const digest = (data) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const events = { schema_version: "tilesim.s1_runtime_event_trace.v1", run_id: runId, events: [] };
+  const onlineAttribution = {
+    schema_version: "tilesim.request_attribution.v1",
+    run_id: runId,
+    evidence: { resource_operations: [] },
+  };
+  const policy = {
+    scheduler: "native",
+    max_active_requests: 2,
+    max_batch_size: 2,
+    max_batch_tokens: 32,
+    kv_capacity_tokens: 32,
+    incremental_kv: true,
+  };
+  const rows = [
+    {
+      event_index: 0,
+      operation_index: 0,
+      time_ps: 0,
+      phase: "prefill",
+      members: ["r0", "r1"],
+      batch_id: "batch_0",
+      iteration_id: "iteration_0",
+      prefill_tokens: 32,
+      decode_tokens: 0,
+      recompute: false,
+    },
+    { event_index: 1, time_ps: "9007199254740993", phase: "discard", members: ["r1"] },
+    {
+      event_index: 2,
+      operation_index: 1,
+      time_ps: "9007199254740994",
+      phase: "prefill",
+      members: ["r1"],
+      batch_id: "batch_5",
+      iteration_id: "iteration_5",
+      prefill_tokens: 16,
+      decode_tokens: 0,
+      recompute: true,
+    },
+  ];
+  events.events = rows.map((row) => ({
+    kind: row.phase === "discard" ? "memory_backpressure" : "batch_issue",
+    batch_id: row.batch_id,
+    batch_request_ids: row.members,
+    event_time_ps: row.time_ps,
+  }));
+  onlineAttribution.evidence.resource_operations = [
+    { attributes: { recompute: "false" } },
+    { attributes: { recompute: "true" } },
+  ];
+  const fixture = {
+    ...fixtureCase("synthetic-s1-s6-complete"),
+    runtimeEvidence: { events },
+    onlineAttribution,
+    workloadEvidence: {
+      run_id: runId,
+      schema_version: "tilesim.bridge.workload_evidence.v1",
+      resource: {
+        resource_id: "online_dense",
+        label: "Online",
+        kind: "workload",
+        online_scheduling: true,
+        request_count: 2,
+        bytes: 512,
+        model_id: "llama3-8b",
+        sha256: "a".repeat(64),
+      },
+      execution: {
+        path: "model_calls",
+        engine: "vllm",
+        batch_source: "engine_selected",
+        semantic_profile_applied: true,
+        issued_calls_by_phase: { prefill: 2 },
+      },
+      roles: { request: 2, batch: 0, iteration: 0, tile_execution: 0, kv_cache: 0, network_flow: 0 },
+      resolution: [],
+      input_sha256: "c".repeat(64),
+      schedule: {
+        engine_version: "vllm.0.5.prefill_budget.v1",
+        policy,
+        rows,
+        events_sha256: digest(events),
+        attribution_sha256: digest(onlineAttribution),
+      },
+    },
+  };
+  const submitted = [];
+  const errors = await openFixture(page, fixture, "experiment", {
+    capabilities: { ...f8Capabilities, workload_intake: true },
+    tracePackageRunHandler: ({ request }) => submitted.push(request),
+  });
+  await page.locator(".experiment-identity-panel .select-menu__trigger").first().click();
+  await page.getByRole("option", { name: "已登记工作负载" }).click();
+  const panel = page.locator(".workload-input");
+  const check = panel.getByText("检查运行输入");
+  const run = page.locator("button.run-submit");
+  await check.click();
+  await expect(run).toBeEnabled();
+  await panel.getByLabel("活跃请求上限").selectOption("1");
+  await expect(run).toBeDisabled();
+  await expect(panel.getByLabel("每批请求上限")).toHaveValue("1");
+  await panel.getByLabel("活跃请求上限").selectOption("2");
+  await panel.getByLabel("每批请求上限").selectOption("2");
+  await panel.getByLabel("调度策略").selectOption("mixed");
+  await expect(panel).toContainText("先为解码保留预算");
+  await panel.getByLabel("每轮 Token 预算").selectOption("24");
+  const req = page.waitForRequest((r) => r.url().endsWith("/workload-intakes/preview"));
+  await check.click();
+  expect((await req).postDataJSON().online_policy).toEqual({ ...policy, scheduler: "mixed", max_batch_tokens: 24 });
+  await expect(run).toBeEnabled();
+  await panel.getByRole("checkbox").uncheck();
+  await expect(run).toBeDisabled();
+  await panel.getByRole("checkbox").check();
+  await panel.getByLabel("调度策略").selectOption("native");
+  await panel.getByLabel("每轮 Token 预算").selectOption("32");
+  await check.click();
+  await run.click();
+  await expect(page).toHaveURL("/overview?run=" + runId);
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]).not.toHaveProperty("online_policy");
+  await page.goto("/execution?run=" + runId);
+  const schedule = page.locator(".online-schedule");
+  await schedule.locator("summary").click();
+  await expect(schedule.locator("tbody tr")).toHaveCount(3);
+  await expect(schedule).toContainText("9007199254740993");
+  await expect(schedule).toContainText("上下文重算");
+  await expect(schedule.getByRole("link", { name: "设备操作记录" }).last()).toHaveAttribute(
+    "href",
+    /resource_operations.*1/,
+  );
+  await schedule.getByLabel("按请求筛选").selectOption("r0");
+  await expect(schedule.locator("tbody tr")).toHaveCount(1);
+  await expect(schedule.locator("tbody")).toContainText("r0, r1");
+  expect(errors).toEqual([]);
+});
+
+test("registered workload checks inputs once and reopens verified execution evidence", async ({ page }) => {
+  const fixture = {
+    ...fixtureCase("synthetic-s1-s6-complete"),
+    workloadEvidence: {
+      run_id: runId,
+      schema_version: "tilesim.bridge.workload_evidence.v1",
+      request_count: 1,
+      physical_run_id: "workload-demo",
+      entry_sha256: "e".repeat(64),
+      sampling: {
+        dataset_id: "short-synthetic-pairs",
+        selected_records: [{ request_id: "req000", source_record_id: "pair-2", prompt_tokens: 128, decode_tokens: 6 }],
+      },
+      resource: {
+        resource_id: "empirical_short",
+        kind: "empirical",
+        eligible_records: 3,
+        scenario: "short",
+        seed: "7",
+        label: "Synthetic pairs",
+        model_id: "llama3-8b",
+        request_count: 1,
+        bytes: 1400,
+        sha256: "a".repeat(64),
+      },
+      input_sha256: "c".repeat(64),
+      execution: {
+        path: "model_calls",
+        engine: "vllm",
+        batch_source: "engine_selected",
+        semantic_profile_applied: true,
+        issued_calls_by_phase: { prefill: 1 },
+        device_completions: 1304,
+      },
+      roles: { request: 1, batch: 0, iteration: 0, tile_execution: 0, kv_cache: 0, network_flow: 0 },
+      resolution: [{ subsystem: "S1", requested_fidelity: "des", actual_fidelity: "analytical" }],
+    },
+  };
+  const submitted = [];
+  const errors = await openFixture(page, fixture, "experiment", {
+    capabilities: { ...f8Capabilities, workload_intake: true },
+    tracePackageRunHandler: ({ request }) => submitted.push(request),
+  });
+  await page.locator(".experiment-identity-panel .select-menu__trigger").first().click();
+  await page.getByRole("option", { name: "已登记工作负载" }).click();
+  const panel = page.locator(".workload-input");
+  const run = page.locator("button.run-submit");
+  await expect(panel).toContainText("llama3-8b");
+  await expect(run).toBeDisabled();
+  await expect(page.locator(".experiment-module-navigation")).not.toBeVisible();
+  await panel.getByText("检查运行输入").click();
+  await expect(run).toBeEnabled();
+  await panel.locator("select").selectOption("other");
+  await expect(run).toBeDisabled();
+  await expect(panel).toContainText("18446744073709551615");
+  await panel.locator("select").selectOption("canonical");
+  await expect(panel).toContainText("标准化记录转换");
+  await expect(panel).toContainText("物理运行 ID run");
+  await panel.locator("select").selectOption("package");
+  await expect(panel).toContainText("sealed-demo");
+  await panel.locator("select").selectOption("empirical_short");
+  await expect(panel).toContainText("可选样本数 3");
+  await expect(panel).toContainText("合成示例，仅供探索");
+  await expect(run).toBeDisabled();
+  await panel.getByText("检查运行输入").click();
+  await expect(run).toBeEnabled();
+  expect(submitted).toHaveLength(0);
+  await run.click();
+  await expect(page).toHaveURL("/overview?run=" + runId);
+  await expect(page.locator(".workload-summary")).toContainText("引擎动态组批");
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0].workload_intake).toEqual({ preview_id: "b".repeat(32), input_sha256: "c".repeat(64) });
+  expect(submitted[0]).not.toHaveProperty("custom_inputs");
+  await page.goto("/execution?run=" + runId);
+  await expect(page.locator(".workload-evidence")).toContainText("1304");
+  await page.locator(".workload-evidence summary").click();
+  await expect(page.locator(".workload-evidence")).toContainText("analytical");
+  await expect(page.locator(".workload-evidence")).toContainText("req000 ← pair-2");
+  await expect(page.locator(".workload-evidence")).toContainText("workload-demo");
+  expect(errors).toEqual([]);
+});
+
+test("two tabs refresh a changed backend without losing drafts or submitting stale inputs", async ({ page, context }) => {
+  test.setTimeout(60000);
+  const other = await context.newPage();
+  const fixture = fixtureCase("synthetic-s1-s6-complete");
+  const errors = [];
+  const submitted = [];
+  for (const [index, tab] of [page, other].entries()) {
+    errors.push(await openFixture(tab, fixture, "experiment"));
+    await expect(tab.locator("button.run-submit")).toBeEnabled();
+    await tab.locator(".experiment-identity-panel input").fill("draft-" + index);
+    tab.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/api/runs")) submitted.push(request.url());
+    });
+  }
+  for (const tab of [page, other]) {
+    await tab.route("**/api/health", (route) =>
+      route.fulfill({
+        json: {
+          execution_ready: true, cli_available: true, versions_match: true, state_digests_match: true,
+          source_revision: "fixture-next", build_revision: "fixture-next", deployment_ref: "fixture:f2",
+          source_state_digest: "next", build_state_digest: "next",
+        },
+      }),
+    );
+  }
+  await other.locator("button.run-submit").click();
+  await expect(other.locator(".run-progress")).toContainText("请确认后重新提交");
+  await expect(other.locator(".experiment-identity-panel input")).toHaveValue("draft-1");
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("后端或接口版本已更新，能力信息已重新读取").first()).toBeVisible();
+  await expect(page.locator(".experiment-identity-panel input")).toHaveValue("draft-0");
+  await expect(page.locator("button.run-submit")).toBeEnabled();
+  expect(submitted).toEqual([]);
+  expect(errors).toEqual([[], []]);
+  await other.close();
 });

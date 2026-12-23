@@ -11,12 +11,6 @@ export const httpTrial =
   globalThis.location?.protocol === "http:" &&
   document.querySelector<HTMLMetaElement>('meta[name="tilesim-http-trial"]')?.content === location.origin;
 
-export const cliPairingFlag = httpTrial
-  ? location.hostname === "127.0.0.1"
-    ? "--local-personal"
-    : "--http-trial"
-  : "";
-
 // Private HTTP origins lack randomUUID, but still provide secure random bytes.
 function trialUUID(): ReturnType<Crypto["randomUUID"]> {
   const bytes = crypto.getRandomValues(new Uint8Array(16));

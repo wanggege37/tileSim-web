@@ -23,6 +23,7 @@ export type AssistantSummary = Pick<
   ApiRun,
   "run_id" | "run_name" | "scenario_id" | "created_at" | "status" | "failure_code" | "fidelity_policy"
 > & {
+  backend_revision?: string | null;
   evidence?: Record<string, { state: string; reason?: string; sha256?: string }>;
   report: null | {
     status?: string;

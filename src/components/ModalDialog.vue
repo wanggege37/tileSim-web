@@ -2,12 +2,13 @@
 import { X } from "@lucide/vue";
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "../i18n";
+import { createRandomUUID } from "../lib/random-uuid";
 
 const { t } = useI18n();
 const props = defineProps<{ open: boolean; title?: string; wide?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const card = ref<HTMLElement | null>(null);
-const titleId = `modal-title-${crypto.randomUUID()}`;
+const titleId = `modal-title-${createRandomUUID()}`;
 let previousFocus: HTMLElement | null = null;
 
 function focusableElements() {
