@@ -1121,6 +1121,24 @@ class F8ExperimentDescriptorContractTest(unittest.TestCase):
         ]
         self.assertEqual(server.validate_custom_inputs(inputs), inputs)
 
+    def test_kv_admission_checks_the_watermark_without_rejecting_a_request_that_fits(self):
+        inputs = valid_custom_inputs()
+        trace = inputs["runtime_trace"]
+        trace["policy"].update(kv_capacity_tokens=512, initial_kv_tokens=256, kv_admission_watermark=0.95)
+        trace["requests"][0]["kv_tokens"] = 256
+        with self.assertRaisesRegex(server.RequestValidationError, "minimum 256, available 230") as raised:
+            server.validate_custom_inputs(inputs)
+        self.assertEqual(raised.exception.field_path, "/custom_inputs/runtime_trace/policy/kv_admission_watermark")
+        with self.assertRaisesRegex(server.RequestValidationError, "limit 486") as raised:
+            server.execution.validate_template_kv_admission(trace, {"kv_capacity_tokens": 512})
+        self.assertEqual(raised.exception.field_path, "/overrides/runtime/kv_capacity_tokens")
+        trace["requests"].append({"request_id": "fits", "phase": "prefill", "kv_tokens": 230})
+        self.assertEqual(server.validate_custom_inputs(inputs), inputs)
+        trace["requests"].pop()
+        for watermark in (1.0, 0.0001):
+            trace["policy"]["kv_admission_watermark"] = watermark
+            self.assertEqual(server.validate_custom_inputs(inputs), inputs)
+
     def test_runtime_policy_boundary_and_synthetic_tuple_are_fail_closed(self) -> None:
         for field in ("kv_capacity_tokens", "max_active_requests", "max_batch_size", "kv_admission_watermark"):
             with self.subTest(field=field):
@@ -2147,6 +2165,36 @@ class BridgeApiContractTest(unittest.TestCase):
         self.assertEqual(second["error"]["code"], "run_capacity_reached")
         self.assertTrue(second["error"]["retryable"])
         self.assertEqual(self.start_execution_mock.call_count, 1)
+
+    def test_workload_failure_keeps_structured_diagnostics_without_private_receipts(self):
+        run_id = "run-workload-error"
+        run_dir = server.RUNS_ROOT / run_id
+        run_dir.mkdir()
+        metadata = {"run_id": run_id, "status": "running"}
+        server.atomic_write_json(run_dir / "run-metadata.json", metadata)
+        server.runs[run_id] = metadata.copy()
+        scenario = {"from": "S1", "to": "S6", "trace": Path("trace.json"), "topology": Path("topology.json"),
+                    "workload": {"test": True}}
+
+        def prepare(directory, *args):
+            output = directory / "result"
+            output.mkdir()
+            (output / "run.stdout").write_text(json.dumps(dict(status="failed", error_code="range_execution_failed",
+                cause="S1 runtime lowering produced no execution nodes", next_action="Check request inputs.",
+                field_path="/requests")), encoding="utf8")
+            return ["workload"]
+
+        failed = server.subprocess.CompletedProcess([], 1, b"", b"WORKLOAD_INTAKE_REJECTED: run failed; retained /private/run.stderr")
+        with mock.patch.object(server.workloads, "prepare", side_effect=prepare), mock.patch.object(
+            server.subprocess, "run", return_value=failed
+        ):
+            server.execute_run(run_id, scenario, "des")
+        durable = server.read_json_file(run_dir / "run-metadata.json")
+        self.assertEqual(durable["failure_code"], "workload_intake_failed")
+        self.assertEqual(durable["cli_cause"], "S1 runtime lowering produced no execution nodes")
+        self.assertEqual(durable["cli_field_path"], "/requests")
+        self.assertEqual(durable["cli_next_action"], "Check request inputs.")
+        self.assertNotIn("/private", json.dumps(durable))
 
     def test_cli_timeout_reaches_a_durable_failed_state(self) -> None:
         run_id = "run-cli-timeout"

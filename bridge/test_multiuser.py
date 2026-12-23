@@ -770,7 +770,8 @@ class PersonalAccountHttpTest(unittest.TestCase):
 
         def execute(run_id, *args, **kwargs):
             folders.append(kwargs["runs_root"])
-            kwargs["runs"][run_id].update(status="failed", failure_code="cli_timeout", stderr="private stderr")
+            kwargs["runs"][run_id].update(status="failed", failure_code="cli_timeout", stderr="private stderr",
+                                          cli_cause="device-only detail", error="private exception")
 
         with mock.patch.object(direct_simulation.execution, "execute_run", side_effect=execute) as runner:
             self.assertEqual(submit(**{"X-TileSim-Mode": "validate"})[1], {"valid": True, "submitted": False})
@@ -783,6 +784,8 @@ class PersonalAccountHttpTest(unittest.TestCase):
         self.assertTrue(output["ephemeral"])
         self.assertEqual(output["run"]["failure_code"], "cli_timeout")
         self.assertNotIn("private stderr", json.dumps(output))
+        self.assertNotIn("device-only detail", json.dumps(output))
+        self.assertNotIn("private exception", json.dumps(output))
         self.assertFalse(folders[0].exists())
         self.assertNotIn(output["run"]["run_id"], server.runs)
         self.assertEqual(self.request("/api/runs")[0], 401)
@@ -840,12 +843,24 @@ class PersonalAccountHttpTest(unittest.TestCase):
         signature = signed()
         self.assertEqual(submit(signature, {})[0], 401)
         self.assertEqual(self.request("/api/runs", headers=signature)[0], 401)
-        run = dict(run_id="run-direct-" + uuid.uuid4().hex, status="failed", scenario_id="s1_des_example",
-                   fidelity_policy="des", run_name="Example", created_at=server.now())
-        with mock.patch.object(direct_simulation, "simulate", return_value={"run": run, "ephemeral": True}) as simulate:
-            self.assertEqual(submit(signature)[0], 200)
+        diagnostics = dict(failure_code="cli_nonzero_exit", cli_error_code="range_execution_failed",
+                           cli_cause="S1 runtime lowering produced no execution nodes",
+                           cli_next_action="Check request inputs.", cli_field_path="/requests", exit_code=1,
+                           finished_at=server.now())
+
+        def fail(run_id, *args, **kwargs):
+            kwargs["runs"][run_id].update(status="failed", error="private exception", stderr_summary="private stderr",
+                                          **diagnostics)
+
+        with mock.patch.object(direct_simulation.execution, "execute_run", side_effect=fail) as simulate:
+            status, result, _ = submit(signature)
+            self.assertEqual(status, 200)
             self.assertEqual(submit(signature)[0], 401)
-            self.assertEqual(self.request("/api/runs", token=owner)[1]["runs"][0]["run_id"], run["run_id"])
+            saved = self.request("/api/runs", token=owner)[1]["runs"][0]
+            self.assertEqual(saved["run_id"], result["run"]["run_id"])
+            for record in (saved, result["run"]):
+                self.assertEqual({k: record[k] for k in diagnostics}, diagnostics)
+                self.assertNotIn("private", json.dumps(record))
             self.assertEqual(self.request("/api/runs", token=other)[1]["runs"], [])
             self.assertEqual(self.request(path, method="DELETE", token=owner)[0], 200)
             self.assertEqual(submit(signed())[0], 401)
@@ -979,6 +994,28 @@ class PersonalAccountHttpTest(unittest.TestCase):
             self.assertEqual(self.request("/api/auth/logout", method="POST", token=token)[0], 200)
             server.update_run_metadata(self.root / "runs" / run_id, status="failed")
             self.assertNotIn(b"id: 2", response.read())
+
+    def test_historical_failure_diagnosis_requires_an_intact_owned_trace(self):
+        _, token = self.register("owner")
+        _, other = self.register("other")
+        run_id = self.new_run(token)
+        folder = self.root / "runs" / run_id
+        trace = folder / "input-runtime-trace.json"
+        trace.write_text(json.dumps(dict(policy=dict(kv_capacity_tokens=512, initial_kv_tokens=256,
+                          kv_admission_watermark=0.95), requests=[dict(kv_tokens=256)])), encoding="utf8")
+        cause = "S1 runtime lowering produced no execution nodes"
+        server.update_run_metadata(folder, status="failed", input_mode="json", error="original", cli_cause=cause)
+        server.runs.clear()
+        path = "/api/runs/" + run_id
+        self.assertEqual(self.request(path, token=other)[0], 404)
+        self.assertEqual(self.request("/api/runs", token=other)[1]["runs"], [])
+        record = self.request("/api/runs", token=token)[1]["runs"][0]
+        self.assertIn("minimum 256, available 230", record["error"])
+        self.assertEqual(record["cli_cause"], cause)
+        self.assertEqual(self.request(path, token=token)[1]["error"], record["error"])
+        self.assertEqual(self.store.load(run_id)["error"], "original")
+        trace.write_bytes(trace.read_bytes().replace(b"512", b"511"))
+        self.assertEqual(self.request(path, token=token)[1]["error"], "original")
 
     def test_artifact_index_and_report_integrity(self):
         _, token = self.register("owner")

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { AlertCircle, SlidersHorizontal } from "@lucide/vue";
 import {
   BridgeApiError,
+  RunFailureError,
   DesignSpaceInputPanel,
   ExperimentCapabilityPanel,
   ExperimentIdentityPanel,
@@ -31,6 +32,7 @@ import {
 import { useDashboard } from "../store/dashboard";
 import { useI18n } from "../i18n";
 import { StepReplacementPanel } from "../features/kernel-authoring";
+import { runFailure } from "../lib/run-failure";
 import { createRandomUUID } from "../lib/random-uuid";
 
 const props = defineProps({
@@ -53,6 +55,7 @@ const { t } = useI18n();
 const mode = ref("controls");
 const submitting = ref(false);
 const runStatus = ref("");
+const lastFailure = ref(null);
 const runtimeJson = ref("");
 const topologyJson = ref("");
 const designSpaceJson = ref("");
@@ -581,11 +584,13 @@ async function submit() {
   const controller = new AbortController();
   waitController = controller;
   submitting.value = true;
+  lastFailure.value = null;
   fieldPath.value = "";
   submissionContractError.value = "";
   intakeRejection.value = null;
   runStatus.value = t("正在校验输入");
   let terminalStatus = "";
+  let createdRunId = "";
   try {
     const preview = requestPreview.value;
     if (!preview.request) throw preview.error || new ExperimentRequestError(t("请求不可提交。"), "");
@@ -628,10 +633,11 @@ async function submit() {
       updateExperimentSubmission({ idempotencyKey: "", runId: created.run_id });
       runStatus.value = `${created.idempotent_replay ? t("已恢复") : t("任务已创建")} · ${created.run_id}`;
     }
+    createdRunId = created.run_id;
     await runExperiment.wait(created.run_id, {
       signal: controller.signal,
       onStatus(run, transport) {
-        terminalStatus = run.status === "completed" || run.status === "failed" ? run.status : "";
+        terminalStatus = ["completed", "failed", "cancelled", "incomplete"].includes(run.status) ? run.status : "";
         if (!terminalStatus) {
           const label = run.status === "preparing" ? t("准备输入") : t("运行中");
           // The Agent event endpoint is a bounded replay of durable events. It
@@ -650,7 +656,7 @@ async function submit() {
       artifactManifest,
     });
     clearPendingSubmission();
-    await loadHistory({ quiet: true });
+    await loadHistory({ quiet: true, refresh: true });
     notify(t("模拟已完成，完整报告已载入。"), "positive");
     setView("overview");
   } catch (error) {
@@ -666,7 +672,19 @@ async function submit() {
         message: error.message,
       };
     }
-    if (terminalStatus === "failed") clearPendingSubmission();
+    if (error instanceof RunFailureError || ["failed", "cancelled", "incomplete"].includes(terminalStatus)) {
+      clearPendingSubmission();
+      void loadHistory({ quiet: true, refresh: true });
+    }
+    if (error instanceof RunFailureError) {
+      lastFailure.value = error.run;
+      // CLI pointers can refer to a lowered trace, outside the editable request.
+      const pointer = error.run.cli_field_path;
+      if (pointer) fieldPath.value = resolveExperimentErrorPointer(surface.value, pointer)?.fieldPath || "";
+      runStatus.value = t("运行失败：{message}{fieldPath}", { message: error.message, fieldPath: "" });
+      notify(runStatus.value, "danger");
+      return;
+    }
     const errorFieldPath =
       error instanceof BridgeApiError || error instanceof ExperimentRequestError ? error.fieldPath || "" : "";
     const errorTarget = errorFieldPath ? resolveExperimentErrorPointer(surface.value, errorFieldPath) : null;
@@ -677,17 +695,32 @@ async function submit() {
       fieldPath.value = errorTarget?.fieldPath || "";
     }
     const fieldPathLabel = errorFieldPath ? `（${errorFieldPath}）` : "";
-    const failureMessage =
-      error.message === "Dense execution requires dynamic request rows (phase=request)."
-        ? "算子执行需要阶段为 request 的动态请求。当前请求是按 Prefill 或 Decode 分行的。"
-        : error.message.includes("DENSE_EVENT_BUDGET_EXCEEDED: pressure callbacks included")
-          ? t(
-              "稠密 DES 事件预算超限：网络反压回调预留已超过 1000 万事件。请减少并行卡数、层数、请求或 token 数，并检查所选网络域的反压区间上限。",
-            )
-          : error.message;
+    if (createdRunId && !["failed", "cancelled", "incomplete"].includes(terminalStatus)) {
+      const label = terminalStatus === "completed" ? t("运行已完成，报告加载失败") : t("暂时无法获取运行状态");
+      lastFailure.value = {
+        label,
+        run_id: createdRunId,
+        error: error.message,
+        failure_code: error.code,
+        requestId: error.requestId,
+      };
+      runStatus.value = `${label} · ${error.message}`;
+      void loadHistory({ quiet: true, refresh: true });
+      notify(runStatus.value, "danger");
+      return;
+    }
+    if (!intakeRejection.value && (error instanceof BridgeApiError || error instanceof ExperimentRequestError)) {
+      lastFailure.value = {
+        failure_code: error.code,
+        error: error.message,
+        cli_field_path: errorFieldPath,
+        requestId: error.requestId,
+      };
+    }
+    const message = lastFailure.value ? runFailure(lastFailure.value).reason : error.message;
     runStatus.value = intakeRejection.value
       ? t("输入在 intake 阶段被拒绝，尚未创建 run")
-      : t("运行失败：{message}{fieldPath}", { message: failureMessage, fieldPath: fieldPathLabel });
+      : t("运行失败：{message}{fieldPath}", { message, fieldPath: fieldPathLabel });
     notify(runStatus.value, "danger");
   } finally {
     if (waitController === controller) {
@@ -876,6 +909,7 @@ async function loadBundle(event) {
           :submitting="submitting"
           :blocker="submitBlocker"
           :run-status="runStatus"
+          :failure="lastFailure"
           @submit="submit"
         >
           <details class="experiment-request-preview">

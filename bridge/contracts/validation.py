@@ -332,6 +332,33 @@ def validate_routed_bindings(graph):
             raise RequestValidationError("Unknown network model.", f"/custom_inputs/topology/topology/domains/{index}/module_binding")
 
 
+def kv_admission_issue(trace: dict, overrides: dict | None = None) -> RequestValidationError | None:
+    """A necessary condition only. The simulator still checks reservations, page size and fragmentation."""
+    if trace.get("engine_type", "legacy_generic") != "legacy_generic" or "dense_execution" in trace:
+        return None
+    policy = {**trace["policy"], **(overrides or {})}
+    capacity = policy.get("kv_capacity_tokens")
+    if not capacity or not trace["requests"]:
+        return None
+    # BasicAdmissionController disables the extra watermark gate when floor(capacity * ratio) is zero.
+    limit = math.floor(capacity * policy.get("kv_admission_watermark", 1)) or capacity
+    occupied = policy.get("initial_kv_tokens", 0)
+    minimum = min(row.get("kv_tokens", 0) for row in trace["requests"])
+    if minimum <= limit - occupied:
+        return None
+    field = "kv_admission_watermark" if minimum <= capacity - occupied else "kv_capacity_tokens"
+    prefix = "/custom_inputs/runtime_trace/policy"
+    if overrides is not None:
+        prefix = "/overrides/runtime"
+        field = next((key for key in (field, "kv_capacity_tokens", "kv_admission_watermark", "initial_kv_tokens")
+                      if key in overrides), field)
+    return RequestValidationError(
+        f"KV admission blocked: minimum {minimum}, available {max(0, limit - occupied)}, "
+        f"limit {limit}, initial {occupied}, capacity {capacity}.",
+        f"{prefix}/{field}",
+    )
+
+
 def validate_custom_inputs(value: object) -> dict:
     """Accept only a bounded pair of JSON documents for the fixed hosted S1->S6 path."""
     if not isinstance(value, dict) or set(value) != {"runtime_trace", "topology"}:
@@ -552,15 +579,9 @@ def validate_custom_inputs(value: object) -> dict:
             if len(request["participants"]) != request["tp_degree"] or len(set(request["participants"])) != len(request["participants"]):
                 raise RequestValidationError("dynamic participants must be distinct and match tp_degree.", pointer_for_label(f"{label}.participants"))
 
-    policy = trace["policy"]
-    if engine == "legacy_generic" and "dense_execution" not in trace and "kv_capacity_tokens" in policy:
-        capacity = policy["kv_capacity_tokens"]
-        occupied = policy.get("initial_kv_tokens", 0)
-        if all(request.get("kv_tokens", 0) > capacity - occupied for request in trace["requests"]):
-            raise RequestValidationError(
-                "No request fits the initial KV capacity.",
-                f"{engine_path}/policy/kv_capacity_tokens",
-            )
+    issue = kv_admission_issue(trace)
+    if issue:
+        raise issue
 
     topology = value["topology"]
     reject_unknown_fields(

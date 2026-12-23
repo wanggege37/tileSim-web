@@ -2,6 +2,7 @@ import { bridgePaths } from "../../contracts/generated/bridge-client";
 import { parseJsonLossless } from "../../contracts/lossless-json";
 import type { ApiRun } from "../../contracts/bridge-api";
 import { BridgeApiError } from "./errors";
+import { runFailure } from "../run-failure";
 import { t } from "../../i18n";
 import { parseSseFrame } from "./sse";
 import { apiRequest, apiRoots, isRecord, parseResponse } from "./transport";
@@ -14,6 +15,13 @@ export interface WaitForRunOptions {
 }
 
 class RunTerminalError extends Error {}
+
+export class RunFailureError extends RunTerminalError {
+  constructor(readonly run: ApiRun) {
+    super(runFailure(run).reason);
+    this.name = "RunFailureError";
+  }
+}
 
 function waitForPollInterval(interval: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -31,7 +39,8 @@ function waitForPollInterval(interval: number, signal?: AbortSignal) {
 
 function terminalRun(run: ApiRun): ApiRun | null {
   if (run.status === "completed") return run;
-  if (run.status === "failed" || run.status === "cancelled" || run.status === "incomplete") {
+  if (run.status === "failed") throw new RunFailureError(run);
+  if (run.status === "cancelled" || run.status === "incomplete") {
     const message = run.status === "cancelled" ? t("已取消") : t("模拟任务没有完成。");
     throw new RunTerminalError(run.error || message);
   }

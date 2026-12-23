@@ -61,6 +61,12 @@
 | C07 | `DELETE /runs/{run_id}` | 已终止运行 → run_id、deleted | 明确提示工件同步删除，409 时刷新状态 |
 | C08 | `GET /admin/runs` | 可选 owner、before → runs、next_before | 仅运行管理员，不能据此读取他人的工件 |
 
+### 失败原因与重试
+
+C02 至 C04 返回的运行状态为 `failed` 时，使用 [runFailure](../../src/lib/run-failure.ts) 展示原因。CLI 执行错误优先用 `cli_cause`、`cli_next_action` 和 `cli_field_path`，工件校验失败使用 Bridge 的 `error`。诊断中保留原文、`failure_code`、`cli_error_code`、`exit_code` 和已有的 `stderr_summary`。没有具体原因时说明缺失。事件流和轮询保留相同的失败对象。运行记录可直接查看失败原因，禁止把失败记录加入对比。
+
+C01 创建前拒绝时使用 `error.message`、`error.field_path` 和请求 ID。普通 legacy 模板及 JSON 输入若所有请求都超过初始 KV 可用量，提示最小需求和可用量。该检查无法保证分页、碎片和预留约束均满足。旧记录仅对可核验原始输入的 S1 无执行节点错误补充该提示。已确认运行失败后重新提交使用新键，状态暂时不可读时沿用原运行 ID。
+
 ### 创建与恢复示例
 
 [创建 schema](../../bridge/contracts/schemas/create-run-request.schema.json)与[运行校验](../../bridge/contracts/run_request.py)共同约束输入。最小示例只需 scenario_id。以下为同源网页请求示意，实际每次新操作使用新的键。

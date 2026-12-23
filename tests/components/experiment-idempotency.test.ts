@@ -47,6 +47,63 @@ describe("experiment idempotency state", () => {
     wrapper.unmount();
   });
 
+  it.each(["sse", "poll"])("keeps the %s failure, pointer and remedy visible until retry", async (transport) => {
+    const run = {
+      run_id: "run-bad",
+      status: "failed",
+      failure_code: "cli_nonzero_exit",
+      cli_error_code: "invalid_request",
+      cli_field_path: "/requests/2/request_id",
+      cli_cause: "Duplicate request ID",
+      cli_next_action: "Use a unique ID.",
+      error: "Generic exit code",
+    };
+    let attempt = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/runs")) {
+          attempt++;
+          return Response.json({ run_id: run.run_id, status: "running" });
+        }
+        if (url.endsWith("/events")) {
+          const body =
+            transport === "sse"
+              ? `id: 2\nevent: run\ndata: ${JSON.stringify(run)}\n\n`
+              : "event: timeout\ndata: {}\n\n";
+          return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+        }
+        return Response.json(run);
+      }),
+    );
+    const wrapper = mount(ExperimentView);
+    await wrapper.get("button.run-submit").trigger("click");
+    await vi.waitFor(() => expect(wrapper.get(".submit-failed").text()).toContain("Duplicate request ID"));
+    expect(wrapper.get(".submit-failed").text()).toContain("/requests/2/request_id");
+    expect(wrapper.get(".submit-failed").text()).toContain("Use a unique ID.");
+    expect(wrapper.get(".submit-failed").text()).not.toContain("可以提交");
+    expect(dashboard.state.experimentSubmission.runId).toBe("");
+    expect(wrapper.get("button.run-submit").attributes("disabled")).toBeUndefined();
+    await wrapper.get("button.run-submit").trigger("click");
+    await vi.waitFor(() => expect(attempt).toBe(2));
+    await flushPromises();
+    wrapper.unmount();
+  });
+
+  it("keeps the run available to resume when only the status request failed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/runs") ? Response.json({ run_id: "run-existing", status: "running" }) : errorResponse(503, true),
+      ),
+    );
+    const wrapper = mount(ExperimentView);
+    await wrapper.get("button.run-submit").trigger("click");
+    await vi.waitFor(() => expect(wrapper.get(".submit-failed").text()).toContain("暂时无法获取运行状态"));
+    expect(dashboard.state.experimentSubmission.runId).toBe("run-existing");
+    wrapper.unmount();
+  });
+
   it("keeps the key after a retryable or ambiguous server response", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(errorResponse(503, true)));
     const wrapper = mount(ExperimentView);

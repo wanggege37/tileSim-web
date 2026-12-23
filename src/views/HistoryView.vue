@@ -4,6 +4,8 @@ import { GitCompareArrows, Pencil, RefreshCw, Search, Trash2, X } from "@lucide/
 import { cancelHistoryRun } from "../features/run-history";
 import ComparisonPanel from "../components/ComparisonPanel.vue";
 import EmptyState from "../components/EmptyState.vue";
+import RunFailureDetails from "../components/RunFailureDetails.vue";
+import { runFailure } from "../lib/run-failure";
 import ModalDialog from "../components/ModalDialog.vue";
 import StatusPill from "../components/StatusPill.vue";
 import { formatDate, formatNumber, statusLabel } from "../lib/format";
@@ -41,6 +43,10 @@ async function cancelActiveRun(id) {
     await loadHistory({ refresh: true, quiet: true });
   }
 }
+const failureId = ref("");
+const failedRun = computed(() =>
+  state.history.runs.find((run) => run.run_id === failureId.value && run.status === "failed"),
+);
 const renameTarget = ref(null);
 const renameValue = ref("");
 const deleteTarget = ref(null);
@@ -218,7 +224,11 @@ async function submitDelete() {
               :class="{ selected: state.history.selected.includes(run.run_id) }"
             >
               <td>
-                <button class="run-main" :disabled="run.status !== 'completed'" @click="openRun(run.run_id)">
+                <button
+                  class="run-main"
+                  :disabled="!['completed', 'failed'].includes(run.status)"
+                  @click="run.status === 'failed' ? (failureId = run.run_id) : openRun(run.run_id)"
+                >
                   <strong>{{ run.run_name || t("未命名实验") }}</strong
                   ><small>{{ run.run_id }} · {{ backendVersion(run).slice(0, 10) || t("版本未知") }}</small></button
                 ><time class="run-created" :datetime="run.created_at">{{ formatDate(run.created_at) }}</time>
@@ -227,6 +237,15 @@ async function submitDelete() {
                 <div class="run-kind">
                   <StatusPill :value="run.status || 'unknown'" /><small>{{ inputModeLabel(run.input_mode) }}</small>
                 </div>
+                <button
+                  v-if="run.status === 'failed'"
+                  type="button"
+                  class="text-button failure-link"
+                  :title="runFailure(run).reason"
+                  @click="failureId = run.run_id"
+                >
+                  {{ t("失败原因") }}
+                </button>
               </td>
               <td class="run-metric">
                 <strong>{{ formatNumber(run.digest?.end_to_end_latency_us) }}</strong>
@@ -315,6 +334,9 @@ async function submitDelete() {
       <ComparisonPanel />
     </details>
 
+    <ModalDialog :open="Boolean(failedRun)" :title="t('失败原因')" @close="failureId = ''">
+      <RunFailureDetails v-if="failedRun" :failure="failedRun" />
+    </ModalDialog>
     <ModalDialog :open="Boolean(renameTarget)" :title="t('重命名实验')" @close="renameTarget = null">
       <form class="modal-form" @submit.prevent="submitRename">
         <label>{{ t("实验名称") }}<input v-model="renameValue" maxlength="80" autofocus /></label>
@@ -335,3 +357,11 @@ async function submitDelete() {
     </ModalDialog>
   </div>
 </template>
+
+<style scoped>
+.failure-link {
+  margin-top: 6px;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+</style>

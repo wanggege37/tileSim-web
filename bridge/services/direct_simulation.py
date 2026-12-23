@@ -16,6 +16,9 @@ SCENARIOS = {"s1_des_example", "pd_disaggregation_example"}
 REPORTS = {"run-result", "runtime-summary", "metrics", "validation", "tail-cause-chain"}
 MAX_BYTES = 16 * 1024 * 1024
 slot = threading.BoundedSemaphore(1)
+# Only a device-bound submission includes private run inputs and diagnostics.
+# Never forward raw stderr, exception text, command lines or temporary paths.
+SKILL_FAILURE_FIELDS = ("cli_error_code", "cli_cause", "cli_field_path", "cli_next_action", "exit_code", "finished_at")
 
 
 def prepare(bridge, request):
@@ -30,7 +33,7 @@ def prepare(bridge, request):
         gpu_participation_modes={"gpu_free"}, capabilities=bridge.runtime_capabilities(),
     )
     runtime = command.overrides.get("runtime", {})
-    if command.scenario_id == "s1_des_example" and runtime.keys() & {
+    if runtime.keys() & {
         "kv_capacity_tokens", "initial_kv_tokens", "kv_admission_watermark",
     }:
         trace = bridge.read_json_file(bridge.SCENARIOS[command.scenario_id]["trace"])
@@ -74,6 +77,8 @@ def simulate(bridge, command, replay, *, include_inputs=False):
             update_run_metadata=lambda *args, **kwargs: None, now=bridge.now, process_runner=_run_cli,
         )
         fields = ("run_id", "scenario_id", "run_name", "fidelity_policy", "created_at", "status", "failure_code")
+        if include_inputs and run["status"] == "failed":
+            fields += tuple(key for key in SKILL_FAILURE_FIELDS if run.get(key) is not None)
         result = {"ephemeral": True, "run": {key: run[key] for key in fields if key in run}}
         if run["status"] != "completed":
             return result

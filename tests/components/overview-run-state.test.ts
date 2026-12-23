@@ -66,6 +66,18 @@ describe("Overview run state without a browser", () => {
     expect(details).toContain("2026-11-29T10:00:00Z");
   });
 
+  it("retains raw CLI diagnostics while displaying verified KV admission numbers", async () => {
+    const html = await render("run-kv", {
+      run_id: "run-kv",
+      failure_code: "cli_nonzero_exit",
+      cli_cause: "S1 runtime lowering produced no execution nodes",
+      error: "KV admission blocked: minimum 256, available 230, limit 486, initial 256, capacity 512.",
+    });
+    expect(html.split("<details")[0]).toContain("最小请求需要 256 个 Token，当前仅可用 230 个");
+    expect(html).toContain("总容量 512，准入上限 486，初始占用 256");
+    expect(html.split("<details")[1]).toContain("S1 runtime lowering produced no execution nodes");
+  });
+
   it("discloses the full cause even when the summary has been shortened", async () => {
     const cause = `line one\n${"very long raw cause".repeat(28)}`;
     const html = await render("run-f", { run_id: "run-f", cli_cause: cause });
@@ -73,7 +85,7 @@ describe("Overview run state without a browser", () => {
     expect(html.split("<details")[1]).toContain(cause);
   });
 
-  it("uses translated fallbacks when diagnostics are absent or only stderr is available", async () => {
+  it("shows translated fallbacks and promotes the first stderr line when it is the only detail", async () => {
     setLocale("en-US");
     const html = await render("run-f", { run_id: "run-f" });
     expect(html).toContain("Run failed");
@@ -82,7 +94,7 @@ describe("Overview run state without a browser", () => {
     expect(html).toContain("Return to experiment setup to retry");
     expect(html).not.toContain("exit_code");
     const stderrOnly = await render("run-f", { run_id: "run-f", stderr_summary: "verbatim stderr" });
-    expect(stderrOnly.split("<details")[0]).toContain("Open run diagnostics to read the error output.");
+    expect(stderrOnly.split("<details")[0]).toContain("verbatim stderr");
     expect(stderrOnly.split("<details")[1]).toContain("verbatim stderr");
   });
 });
