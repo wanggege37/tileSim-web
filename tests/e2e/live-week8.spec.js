@@ -314,9 +314,10 @@ test("deployed semantic glossary remains bilingual, traceable, and readable at b
   await metricsDetails.getByRole("button", { name: "Show table" }).click();
   await expect(metricsDetails).not.toContainText("Technical field: derivation = unit_conversion");
 
-  await page.goto(`${liveBaseUrl}/validation?run=${encodeURIComponent(liveRunId)}`, {
+  await page.goto(`${liveBaseUrl}/overview?run=${encodeURIComponent(liveRunId)}`, {
     waitUntil: "domcontentloaded",
   });
+  await page.locator(".validation-evidence-disclosure > summary").click({ timeout: 30_000 });
   await expect(page.locator(".provenance-grid")).toContainText("Input source mode", { timeout: 30_000 });
   await expect(page.locator(".provenance-grid")).not.toContainText("Technical field: calibration_level = uncalibrated");
   await page.setViewportSize({ width: 1440, height: 1100 });

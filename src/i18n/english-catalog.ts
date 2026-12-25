@@ -202,7 +202,6 @@ export const coreEnglishCatalog: Readonly<Record<string, string>> = {
   查看原因: "View the cause",
   查看执行与资源: "View execution and resources",
   查看性能与瓶颈: "View performance and bottlenecks",
-  查看结果边界: "View result boundaries",
   这些结果能信到什么程度: "How much these results can support",
   方案对比: "Compare options",
   比较不同配置方案: "Compare configuration options",
@@ -260,8 +259,6 @@ export const coreEnglishCatalog: Readonly<Record<string, string>> = {
   这份结果具备正式证据来源: "This result has a formal evidence source",
   "适合观察趋势和比较方案，不代表真实硬件表现。":
     "Useful for observing trends and comparing options; it does not represent real-hardware performance.",
-  "仍请结合结果可信度页面确认可支持的结论。":
-    "Use the Result confidence page to confirm which conclusions are supported.",
   技术边界: "Technical boundaries",
   查看为什么结果受限: "See why the result is limited",
   本次重点: "Key point",

@@ -59,8 +59,8 @@ describe("guided help catalog", () => {
     expect(copyFor(guideRegistry.execution).join(" ")).toContain(
       "统一仿真执行、校准验证和指标输出记录保留为审计证据，不作为延迟来源",
     );
-    expect(copyFor(guideRegistry.validation).join(" ")).toContain("synthetic consistency");
-    expect(copyFor(guideRegistry.validation).join(" ")).toContain("held-out validation");
+    expect(copyFor(guideRegistry.overview).join(" ")).toContain("synthetic consistency");
+    expect(copyFor(guideRegistry.overview).join(" ")).toContain("held-out validation");
     expect(copyFor(guideRegistry.experiment).join(" ")).toContain("requested fidelity");
     expect(copyFor(guideRegistry.experiment).join(" ")).toContain("resolved fidelity");
     expect(copyFor(guideRegistry.raw_evidence).join(" ")).toContain("uint64");

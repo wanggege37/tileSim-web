@@ -355,7 +355,6 @@ test("overview keeps a usable first-viewport comparison and keyboard route round
   for (const [label, route] of [
     ["查看执行与资源", "execution"],
     ["查看性能与瓶颈", "metrics"],
-    ["查看结果边界", "validation"],
   ]) {
     const button = page.locator(".overview-analysis-index").getByRole("button", { name: label, exact: true });
     await expect(button).toHaveCount(1);
@@ -2065,12 +2064,14 @@ test("validation scope leads to the reported gap in the same run", async ({ page
   const fixture = fixtureCase("synthetic-s1-s6-complete");
   fixture.reports.validation.claim_scope_summary = "Only the reported synthetic workload is covered.";
   const failures = await openFixture(page, fixture, "validation");
-  const scope = page.locator('[data-help-anchor="validation-scope"]');
-  await expect(scope).toContainText(fixture.reports.validation.claim_scope_summary);
-  await expect(scope.locator('[data-help-anchor="validation-gaps"] dd')).toHaveText("1");
+  await expect(page).toHaveURL(`/overview?run=${runId}`);
+  await expect(page.locator(".app-sidebar").getByText("结果可信度")).toHaveCount(0);
+  const scope = page.locator('[data-help-anchor="overview-confidence"]');
+  await expect(scope.locator(".confidence-gaps b")).toHaveText("1");
+  await expect(scope).not.toHaveAttribute("open", "");
   for (const width of [1180, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(scope.locator("h2")).toBeInViewport();
+    await expect(scope.locator("summary")).toBeInViewport();
     await expectNoUnexpectedTextOverflow(page);
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations.filter((item) => ["serious", "critical"].includes(item.impact))).toEqual([]);
@@ -2081,6 +2082,7 @@ test("validation scope leads to the reported gap in the same run", async ({ page
   await page.locator(".validation-evidence-disclosure > summary").focus();
   await page.keyboard.press("Enter");
   await expect(gaps).toBeVisible();
+  await expect(scope).toContainText(fixture.reports.validation.claim_scope_summary);
   await gaps.getByRole("link").click();
   await expect(page).toHaveURL(/raw-evidence\?run=run-fixture-f1&evidence_artifact=validation/);
   await expect(page.locator(".artifact-evidence-target")).toContainText("/open_gaps/0");
@@ -2139,7 +2141,9 @@ test("glossary stays bilingual across execution, performance and validation", as
   await expect(page.locator(".cause-chain")).not.toContainText("cause_code = runtime_batching_delay");
   await expect(page.locator(".cause-chain")).toContainText("waited before its first batch");
 
-  await page.goto(`/validation?run=${runId}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/?view=validation&run=${runId}&evidence_request=req-0`, { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveURL(`/overview?run=${runId}&evidence_request=req-0`);
+  await page.locator(".validation-evidence-disclosure > summary").click();
   await expect(page.locator(".provenance-grid")).toContainText("Input source mode");
   await expect(page.locator(".provenance-grid")).toContainText("Calibration level");
   await expect(page.locator(".validation-claim")).toContainText("Allowed claim scope");
@@ -2247,7 +2251,7 @@ test("F6B request evidence stays run-bound across peer resources and S7-S9 pages
 
   await page.getByRole("button", { name: "性能与瓶颈", exact: true }).click();
   await expect(page.locator(".run-bound-evidence-panel")).toHaveCount(0);
-  await page.getByRole("button", { name: /^结果可信度$/ }).click();
+  await page.getByRole("button", { name: "运行概览", exact: true }).click();
   await expect(page.locator(".run-bound-evidence-panel")).toHaveCount(0);
   await page.getByRole("button", { name: "性能与瓶颈", exact: true }).click();
   await page.getByRole("button", { name: `联动请求 ${longRequestId}`, exact: true }).click();
@@ -2614,7 +2618,7 @@ test("hash-bound evidence links locate JSON Pointers and survive reload", async 
   await expect(page.locator(".artifact-evidence-target")).toContainText("/summary/throughput_requests_per_second");
   await expect(page.locator(".artifact-virtual-line--active")).toContainText("throughput_requests_per_second");
 
-  await page.getByRole("button", { name: /结果可信度/ }).click();
+  await page.getByRole("button", { name: "运行概览", exact: true }).click();
   const details = page.locator(".validation-evidence-disclosure");
   await expect(details).not.toHaveAttribute("open", "");
   await details.locator(":scope > summary").focus();
@@ -3486,7 +3490,6 @@ for (const appearance of ["light", "dark"]) {
       ["history", ".history-toolbar"],
       ["execution", ".execution-flow", ".execution-detail-disclosure"],
       ["metrics", ".visualization-panel"],
-      ["validation", ".validation-summary"],
       ["design-space", ".design-comparison-summary"],
       ["replay", ".execution-replay-panel"],
       ["raw-evidence", ".raw-evidence-view"],
@@ -3644,7 +3647,6 @@ for (const appearance of ["light", "dark"]) {
       "history",
       "execution",
       "metrics",
-      "validation",
       "design-space",
       "replay",
       "raw-evidence",
@@ -3908,7 +3910,9 @@ test("help documentation is keyboard-complete, bilingual, accessible, and reduce
   await page.keyboard.press("Enter");
   const panel = page.locator("dialog.help-documentation");
   await expect(panel).toBeVisible();
-  await expect(panel.locator('[data-guide-id="fabric"], [data-guide-id="attribution"]')).toHaveCount(0);
+  await expect(
+    panel.locator('[data-guide-id="fabric"], [data-guide-id="attribution"], [data-guide-id="validation"]'),
+  ).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "关闭帮助" })).toBeFocused();
   expect(await page.evaluate(() => window.__guidedHelpScrollBehaviors)).toEqual([]);
   await expect(page.locator("[data-help-active]")).toHaveCount(0);
@@ -3923,7 +3927,6 @@ test("help documentation is keyboard-complete, bilingual, accessible, and reduce
     "metrics",
     "replay",
     "design_space",
-    "validation",
     "evidence_lab",
     "raw_evidence",
     "unsupported_schema",
@@ -3964,16 +3967,20 @@ test("raw and unsupported evidence guides remain available at fail-closed bounda
   const fixture = fixtureCase("unknown-run-schema");
   const browserFailures = await openFixture(page, fixture);
   await expect(page.getByRole("alert")).toContainText("结构化视图尚未适配该报告版本");
+  await expect(page.locator(".app-header h1")).toHaveText("运行概览");
   await page.getByRole("button", { name: "页面帮助", exact: true }).click();
   const panel = page.locator("dialog.help-documentation");
   await expect(panel.getByRole("heading", { name: "报告兼容性", exact: true })).toBeVisible();
   await expect(panel).toContainText("Schema");
   await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
   await page.locator(".json-artifact-panel > summary").click();
   await page.getByRole("button", { name: "原始证据帮助", exact: true }).click();
   await expect(panel.getByRole("heading", { name: "原始证据", exact: true })).toBeVisible();
   await expect(panel).toContainText("uint64");
-  await expect(panel.locator('[data-guide-id="fabric"], [data-guide-id="attribution"]')).toHaveCount(0);
+  await expect(
+    panel.locator('[data-guide-id="fabric"], [data-guide-id="attribution"], [data-guide-id="validation"]'),
+  ).toHaveCount(0);
   await expect(page.locator("[data-help-active]")).toHaveCount(0);
   await expectNoUnexpectedTextOverflow(page);
   expect(browserFailures).toEqual([]);

@@ -3,7 +3,7 @@
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import ValidationView from "../../src/views/ValidationView.vue";
+import OverviewConfidence from "../../src/components/OverviewConfidence.vue";
 import { setLocale } from "../../src/i18n";
 import { useDashboard } from "../../src/store/dashboard";
 import fixtures from "../fixtures/report-bundles.json";
@@ -13,7 +13,7 @@ function reports(id) {
   return structuredClone(fixtures.cases.find((item) => item.id === id).reports);
 }
 function render() {
-  return mount(ValidationView, {
+  return mount(OverviewConfidence, {
     global: {
       stubs: {
         ArtifactEvidenceLink: { props: ["sourcePath"], template: '<a :data-source="sourcePath" />' },
@@ -40,53 +40,54 @@ afterEach(() => {
 describe("validation report review", () => {
   it("leads with the validation report's claim, even when the metrics report has held-out provenance", async () => {
     const wrapper = render();
-    const summary = wrapper.get('[data-help-anchor="validation-scope"]');
-    expect(summary.get("h2").text()).toBe("Exploratory claims");
-    expect(summary.text()).toContain("Synthetic consistency only.");
+    const summary = wrapper.get("summary");
+    expect(summary.get(".confidence-claim").text()).toBe("Exploratory claims");
     expect(summary.text()).toContain("Uncalibrated");
-    expect(summary.text()).not.toMatch(/Technical field:|calibration_level =/);
-    expect(summary.find('[data-source="validation:/trace_provenance/calibration_level"]').exists()).toBe(true);
-    expect(summary.text()).toContain("Synthetic consistency check");
-    expect(summary.text()).toContain("Production use requires separate validation.");
     expect(summary.text()).not.toContain("Held-out validation");
-    expect(summary.get('[data-help-anchor="validation-gaps"] dd').text()).toBe("1");
-    expect(summary.text()).not.toMatch(/blocker/i);
-    expect(summary.text()).toContain("95%");
-    expect(summary.get(".validation-coverage-summary dt small").text()).toBe("Field coverage, not accuracy");
+    expect(summary.get(".confidence-gaps b").text()).toBe("1");
+    expect(summary.text()).not.toMatch(/blocker|95%/i);
+    expect(wrapper.find(".confidence-details").exists()).toBe(false);
+    await summary.trigger("click");
+    await wrapper.get("details").trigger("toggle");
+    expect(wrapper.text()).toContain("Synthetic consistency only.");
+    expect(wrapper.text()).not.toMatch(/Technical field:|calibration_level =/);
+    expect(wrapper.find('[data-source="validation:/trace_provenance/calibration_level"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("Synthetic consistency check");
+    expect(wrapper.text()).toContain("Production use requires separate validation.");
 
     delete state.bundle.validation.trace_provenance;
     await nextTick();
-    expect(summary.get("h2").text()).toBe("Synthetic consistency only.");
+    expect(summary.get(".confidence-claim").text()).toBe("Synthetic consistency only.");
     delete state.bundle.validation.claim_scope_summary;
     await nextTick();
-    expect(summary.get("h2").text()).toBe("Not provided by report");
+    expect(summary.get(".confidence-claim").text()).toBe("Not provided by report");
     state.bundle.validation = reports("held-out-s1-s6").validation;
     await nextTick();
-    expect(wrapper.get("#validation-claim").text()).toBe("Held-out validation");
+    expect(summary.get(".confidence-claim").text()).toBe("Held-out validation");
   });
 
-  it("distinguishes missing counts and coverage from reported zeros independently of check outcomes", async () => {
+  it("keeps missing gap counts distinct from zero and hides absent reports", async () => {
     state.bundle.validation.checks[0].status = "fail";
     delete state.bundle.validation.open_gaps;
-    delete state.bundle.validation.completeness;
     const wrapper = render();
-    const values = () => wrapper.findAll(".validation-coverage-summary dd").map((field) => field.text());
-    expect(values()).toEqual(["Not reported", "Not reported"]);
+    expect(wrapper.get(".confidence-gaps b").text()).toBe("Not reported");
     state.bundle.validation.open_gaps = [];
-    state.bundle.validation.completeness = 0;
-    state.bundle.validation.resolution_control = { not_covered_count: 3 };
     await nextTick();
-    expect(values()).toEqual(["0", "0%", "3"]);
+    expect(wrapper.get(".confidence-gaps b").text()).toBe("0");
+    state.bundle.validation = null;
+    await nextTick();
+    expect(wrapper.find("details").exists()).toBe(false);
   });
 
   it("keeps gap pointers, requested and actual fidelity, checks, and coverage inside the closed details layer", async () => {
     const wrapper = render();
-    const details = wrapper.get('[data-help-anchor="validation-details"]');
+    const details = wrapper.get('[data-help-anchor="overview-confidence"]');
     expect(details.element.open).toBe(false);
     await details.get("summary").trigger("click");
     expect(details.element.open).toBe(true);
+    await details.trigger("toggle");
     expect(details.get(".gap-panel a").attributes("data-source")).toBe("validation:/open_gaps/0");
-    const fidelity = details.get('[data-help-anchor="validation-fidelity"]');
+    const fidelity = details.get(".validation-disclosure");
     await fidelity.get("summary").trigger("click");
     const analytical = fidelity.findAll(".fidelity-row")[2];
     expect(

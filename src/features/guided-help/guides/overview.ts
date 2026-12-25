@@ -3,7 +3,7 @@ import { defineGuide } from "../schema";
 export const overviewGuide = defineGuide({
   id: "overview",
   title: "运行概览",
-  description: "运行概览汇总当前实验的执行状态、核心指标和报告限制，并提供执行、网络与验证分析的入口。",
+  description: "运行概览汇总当前实验的执行状态、核心指标和结论适用范围。",
   takeaway:
     "运行完成表示执行结束，不代表模型已通过真实系统验证。指标应在报告声明的数据来源、校准状态和适用范围内使用。",
   steps: [
@@ -26,13 +26,29 @@ export const overviewGuide = defineGuide({
       anchor: "overview-finding",
     },
     {
+      id: "confidence",
+      title: "结果可信度",
+      body: "查看结论范围、校准状态和证据缺口。展开后可核对来源、实际模拟精度和逐项验证记录。",
+      anchor: "overview-confidence",
+    },
+    {
       id: "next",
       title: "分析页面",
-      body: "执行过程展示运行结构，性能指标用于比较请求表现，结果可信度列出校准状态和未关闭缺口。页面之间的分析应使用同一运行上下文。",
+      body: "进入执行与资源查看运行结构，或进入性能与瓶颈比较同一次运行中的请求表现。",
       anchor: "overview-actions",
     },
   ],
   terms: [
+    {
+      id: "held-out",
+      term: "held-out validation",
+      definition: "用未参与校准的独立真实 trace 或测量验证结果。",
+    },
+    {
+      id: "consistency",
+      term: "synthetic consistency",
+      definition: "检查合成数据内部是否一致，不证明真实硬件准确性。",
+    },
     {
       id: "throughput",
       term: "吞吐",

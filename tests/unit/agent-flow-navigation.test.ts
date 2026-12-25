@@ -51,10 +51,20 @@ describe("agent navigation executor", () => {
     ).toBeNull();
   });
 
+  it("routes validation questions to the run overview", () => {
+    expect(
+      selectAgentNavigationCandidate(["overview"], {
+        allowedPages: ["overview"],
+        requiredCapabilities: ["validation", "run_bound"],
+        visitedPages: [],
+      }),
+    ).toBe("overview");
+  });
+
   it("excludes retired page identities even when a legacy grant lists them", () => {
     expect(
-      selectAgentNavigationCandidate(["fabric", "attribution"], {
-        allowedPages: ["fabric", "attribution"],
+      selectAgentNavigationCandidate(["fabric", "attribution", "validation"], {
+        allowedPages: ["fabric", "attribution", "validation"],
         requiredCapabilities: [],
         visitedPages: [],
       }),

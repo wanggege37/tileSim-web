@@ -31,7 +31,7 @@ type HelpGroup = { readonly title: string; readonly ids: readonly GuideId[] };
 const professionalGroups: readonly HelpGroup[] = [
   { title: "实验与输入", ids: ["overview", "experiment", "history"] },
   { title: "结果分析", ids: ["execution", "replay", "metrics", "design_space"] },
-  { title: "证据与校准", ids: ["validation", "raw_evidence", "evidence_lab"] },
+  { title: "证据与校准", ids: ["raw_evidence", "evidence_lab"] },
   { title: "参考资料", ids: ["unsupported_schema"] },
 ];
 const groups = computed(() => professionalGroups);

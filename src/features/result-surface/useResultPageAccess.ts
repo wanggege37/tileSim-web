@@ -31,7 +31,6 @@ export function useResultPageAccess(state: ResultSurfaceState) {
       isDemo: state.isDemo,
       hasRun: Boolean(state.runId) && !state.isDemo,
       hasMetrics: Boolean(state.bundle.metrics),
-      hasValidation: Boolean(state.bundle.validation),
       hasRawEvidence: Boolean(
         state.artifactManifest?.artifacts?.length ||
         state.bundle.run ||

@@ -20,6 +20,7 @@ import {
   TriangleAlert,
 } from "@lucide/vue";
 import SiliconArt from "../components/ui/SiliconArt.vue";
+import OverviewConfidence from "../components/OverviewConfidence.vue";
 import OverviewAttribution from "../components/OverviewAttribution.vue";
 import StatCard from "../components/StatCard.vue";
 import OverviewRunState from "../components/OverviewRunState.vue";
@@ -306,6 +307,7 @@ const demoSummary = computed(() => {
             ><template #icon><ShieldCheck :size="17" /></template
           ></StatCard>
         </div>
+        <OverviewConfidence v-if="state.bundle.validation" :key="state.bundle.validation.report_id" />
       </section>
 
       <div v-if="!operator" class="overview-support" :class="{ 'overview-support--split': attribution.length }">
@@ -409,7 +411,11 @@ const demoSummary = computed(() => {
           :subject="state.bundle.tail?.explained_entity?.id"
         />
       </div>
-      <aside class="overview-analysis" :aria-label="t('分析路径')">
+      <aside
+        v-if="access.execution?.enabled || access.metrics?.enabled || state.isDemo"
+        class="overview-analysis"
+        :aria-label="t('分析路径')"
+      >
         <h2>{{ t("分析路径") }}</h2>
         <nav class="overview-analysis-index" :aria-label="t('分析路径')" data-help-anchor="overview-actions">
           <button v-if="access.execution?.enabled !== false" class="button" @click="setView('execution')">
@@ -417,9 +423,6 @@ const demoSummary = computed(() => {
           </button>
           <button v-if="access.metrics?.enabled !== false" class="button" @click="setView('metrics')">
             <ChartNoAxesCombined :size="17" />{{ t("查看性能与瓶颈") }}<ArrowUpRight :size="15" />
-          </button>
-          <button class="button" @click="setView('validation')">
-            <ShieldCheck :size="17" />{{ t("查看结果边界") }}<ArrowUpRight :size="15" />
           </button>
           <button v-if="state.isDemo" class="button" @click="setView('history')">
             <History :size="17" />{{ t("打开已有运行") }}<ArrowUpRight :size="15" />

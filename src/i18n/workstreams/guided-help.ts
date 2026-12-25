@@ -252,8 +252,8 @@ export const guidedHelpEnglishCatalog: Readonly<Record<string, string>> = {
     "Before using absolute latency or throughput for planning, review confidence, calibration conditions, and uncovered behavior. Synthetic consistency checks do not replace held-out real-trace validation.",
   "精确核查使用无损 uint64 ps、Schema identity、工件 SHA-256 和 JSON Pointer。缺失值不能替换为零后参与差值计算。":
     "For exact verification, use lossless uint64 picoseconds, schema identity, artifact SHA-256, and JSON Pointer. Do not substitute zero for missing values when calculating differences.",
-  "运行概览汇总当前实验的执行状态、核心指标和报告限制，并提供执行、网络与验证分析的入口。":
-    "The overview summarizes the current experiment’s execution status, core metrics, and report limitations, with links to execution, network, and validation analysis.",
+  "运行概览汇总当前实验的执行状态、核心指标和结论适用范围。":
+    "The overview summarizes the current run, key metrics, and the scope of supported claims.",
   "运行完成表示执行结束，不代表模型已通过真实系统验证。指标应在报告声明的数据来源、校准状态和适用范围内使用。":
     "A completed run has finished executing; it does not establish real-system validation. Interpret metrics within the report’s declared source, calibration status, and scope.",
   运行状态与服务连接: "Run status and service connection",
@@ -265,9 +265,11 @@ export const guidedHelpEnglishCatalog: Readonly<Record<string, string>> = {
   瓶颈摘要: "Bottleneck summary",
   "瓶颈摘要呈现后端报告给出的主要贡献项。进入执行与资源可核查请求证据，进入性能与瓶颈可核查通信等待。":
     "The summary presents the main contributors identified by the backend report. Open Execution & Resources for request evidence or Performance & Bottlenecks for communication waits.",
+  "查看结论范围、校准状态和证据缺口。展开后可核对来源、实际模拟精度和逐项验证记录。":
+    "Review the claim scope, calibration status, and open evidence gaps. Expand to inspect sources, actual simulation fidelity, and individual checks.",
   分析页面: "Analysis pages",
-  "执行过程展示运行结构，性能指标用于比较请求表现，结果可信度列出校准状态和未关闭缺口。页面之间的分析应使用同一运行上下文。":
-    "Execution shows run structure, metrics compare request performance, and result confidence lists calibration status and open gaps. Keep the same run context when moving between analyses.",
+  "进入执行与资源查看运行结构，或进入性能与瓶颈比较同一次运行中的请求表现。":
+    "Inspect the run structure in Execution and resources or compare requests from the same run in Performance and bottlenecks.",
   "原始工件包含已登记的输入和报告。复核时核对运行 ID、Schema identity、SHA-256 和 JSON Pointer，确认摘要与原始字段一致。":
     "Registered artifacts contain inputs and reports. Verify the run ID, schema identity, SHA-256, and JSON Pointer when checking a summary against its source.",
   原始证据: "Raw evidence",

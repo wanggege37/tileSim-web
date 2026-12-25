@@ -53,7 +53,6 @@ export function resultPageAccess(options: {
   isDemo: boolean;
   hasRun: boolean;
   hasMetrics: boolean;
-  hasValidation: boolean;
   hasRawEvidence: boolean;
   hasExecutionEvidence: boolean;
   hasReplayEvidence: boolean;
@@ -68,7 +67,6 @@ export function resultPageAccess(options: {
       replay: open,
       history: open,
       metrics: open,
-      validation: open,
       design_space: open,
       raw_evidence: open,
       evidence_lab: open,
@@ -81,7 +79,6 @@ export function resultPageAccess(options: {
     execution: options.hasExecutionEvidence ? open : closed("这次运行没有可展示的执行过程"),
     replay: options.hasReplayEvidence ? open : closed("这次运行没有可回放的调度事件"),
     metrics: options.hasMetrics ? open : closed("这次运行没有性能指标"),
-    validation: options.hasValidation ? open : closed("这次运行没有可信度信息"),
     raw_evidence: options.hasRawEvidence ? open : closed("这次运行没有可检索的原始证据"),
     design_space: options.hasDesignSpace ? open : closed("这次运行没有可展示的方案对比"),
     evidence_lab: options.hasEvidenceLab ? open : closed("这次运行没有校准与追踪信息"),

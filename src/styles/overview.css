@@ -937,7 +937,7 @@ html[data-appearance="dark"] .overview-stat-line .stat-card {
   padding: 20px 0;
 }
 .overview-domain-summary .overview-domain-summary__item {
-  grid-template-columns: minmax(52px, 15%) minmax(0, 1fr);
+  grid-template-columns: minmax(72px, 15%) minmax(0, 1fr);
   gap: 14px;
   padding: 8px 0;
   --bar-ink: #5064f8;

@@ -138,7 +138,8 @@ describe("overview workbench", () => {
     const labels = wrapper.findAll("button").map((button) => button.text());
     expect(labels).not.toContain("查看网络与通信");
     expect(labels).not.toContain("查看原因");
-    for (const label of ["查看执行与资源", "查看性能与瓶颈", "查看结果边界"]) {
+    expect(labels).not.toContain("查看结果边界");
+    for (const label of ["查看执行与资源", "查看性能与瓶颈"]) {
       expect(labels.filter((text) => text === label)).toHaveLength(1);
     }
   });
