@@ -151,22 +151,7 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.execution-detail-disclosure {
-  container: execution-detail / inline-size;
-}
-.execution-detail-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(400px, 0.75fr);
-  gap: 18px;
-  align-items: start;
-}
-@container execution-detail (max-width: 960px) {
-  .execution-detail-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.layer-detail-panel,
-.stage-panel {
+.layer-detail-panel {
   overflow: hidden;
 }
 .execution-secondary-disclosure {
@@ -178,16 +163,6 @@
 }
 .execution-secondary-disclosure > summary::-webkit-details-marker {
   display: none;
-}
-.stage-panel > summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 20px 18px;
-  gap: 10px;
-  align-items: center;
-}
-.stage-panel > summary > span {
-  color: var(--muted);
-  font: 650 var(--text-xs) var(--font-mono);
 }
 .execution-secondary-disclosure > summary > svg:last-child {
   color: var(--muted);
@@ -354,51 +329,6 @@
   position: absolute;
   top: 10px;
   right: 10px;
-}
-.stage-list {
-  margin: 0;
-  padding: 0 21px 18px;
-  list-style: none;
-}
-.stage-list li {
-  display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) auto auto;
-  gap: 9px;
-  align-items: start;
-  padding: 11px 0;
-  border-top: 1px solid var(--line);
-}
-.stage-list li > span {
-  width: 100%;
-  max-width: 62px;
-  padding: 3px 4px;
-  border-radius: 4px;
-  color: var(--accent-hover);
-  background: var(--accent-soft);
-  font: 700 var(--text-xs) var(--font-mono);
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-  text-align: center;
-}
-.stage-list li > div {
-  min-width: 0;
-}
-.stage-list strong {
-  display: block;
-  font: 600 var(--text-sm) var(--font-mono);
-  overflow-wrap: anywhere;
-}
-.stage-list p {
-  margin: 3px 0 0;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.stage-list li > small {
-  color: var(--muted);
-  font: var(--text-xs) var(--font-mono);
-  white-space: nowrap;
 }
 .panel-empty-copy {
   margin: 0;
@@ -572,8 +502,7 @@
   line-height: 1.45;
 }
 .layer-status-summary code,
-.backend-raw,
-.stage-list code {
+.backend-raw {
   color: var(--muted);
   font: var(--text-micro)/1.45 var(--font-mono);
   overflow-wrap: anywhere;
@@ -1468,7 +1397,6 @@
 }
 
 @media (max-width: 880px) {
-  .execution-detail-layout,
   .execution-support-grid {
     grid-template-columns: 1fr;
   }

@@ -2000,7 +2000,12 @@ test("synthetic evidence view is stable, accessible, and field-complete", async 
   await expect(page.locator(".flow-node")).toHaveCount(7);
   await expect(page.locator(".execution-current-selection")).toHaveCount(0);
   await expect(page.locator(".run-bound-evidence-panel")).toHaveCount(0);
-  await expect(page.locator(".stage-list li")).toHaveCount(3);
+  await expect(page.locator('.stage-panel, [data-help-anchor="execution-host"]')).toHaveCount(0);
+  await expect(page.getByText("统一时间轴记录", { exact: true })).toHaveCount(0);
+  const layerDetail = page.locator("#execution-layer-detail");
+  await expect(layerDetail).toBeVisible();
+  const detailWidth = await layerDetail.evaluate((panel) => panel.offsetWidth / panel.parentElement.clientWidth);
+  expect(detailWidth).toBeGreaterThan(0.95);
   await expect(page.locator('.visualization-panel[data-chart-kind="bar"] .execution-chart svg')).toBeVisible();
   const collectiveNode = page.getByRole("button", { name: /集合通信语义模块/ });
   await collectiveNode.click();

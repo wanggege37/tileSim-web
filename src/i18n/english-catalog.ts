@@ -158,10 +158,6 @@ export const coreEnglishCatalog: Readonly<Record<string, string>> = {
   三个并列资源环节: "Three peer resource stages",
   后端原始说明: "Original backend explanation",
   "执行宿主（S7）": "Execution host (S7)",
-  统一时间轴记录: "Unified-timeline records",
-  "这里记录各环节在同一模拟时间线上的开始和结束。":
-    "Records when each stage starts and ends on the same simulated timeline.",
-  "{count} 个阶段": "{count} stages",
   基于当前实验的辅助说明: "Guidance based on the current experiment",
   "AI 结果解释": "AI result explanation",
   正在生成解释: "Generating explanation",
@@ -808,7 +804,6 @@ export const coreEnglishCatalog: Readonly<Record<string, string>> = {
   统一时间轴阶段: "Unified timeline stages",
   "宿主记录的阶段摘要，不等同于 S0–S6 canonical trace。":
     "Host-recorded stage summaries; not equivalent to S0–S6 canonical traces.",
-  "当前报告包没有 execution envelope 阶段记录。": "This report bundle has no execution-envelope stage records.",
   资源语义汇合: "Resource-semantics convergence",
   "报告提供了资源汇合统计。": "The report provides resource-convergence statistics.",
   "当前报告没有资源语义汇合摘要。": "The current report has no resource-semantics convergence summary.",
