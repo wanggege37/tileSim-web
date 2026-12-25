@@ -373,8 +373,8 @@ describe("F6B / Week 8 request-bound evidence", () => {
     selection.synchronizeRoute("run-other", undefined);
     expect(selection.requestForRun("run-other")).toBeNull();
     selection.synchronizeRoute("run-other", "req-2");
-    expect(routeForView("validation", "run-other", "req-2")).toEqual({
-      name: "validation",
+    expect(routeForView("overview", "run-other", "req-2")).toEqual({
+      name: "overview",
       query: { run: "run-other", evidence_request: "req-2" },
     });
   });

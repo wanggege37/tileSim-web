@@ -11,7 +11,6 @@ export const routeViewIds = [
   "execution",
   "replay",
   "metrics",
-  "validation",
   "raw_evidence",
   "evidence_agent",
   "evidence_lab",
@@ -39,10 +38,10 @@ export function restoredLegacyRoute(to: Pick<RouteLocationNormalized, "query" | 
   const legacyView = firstQueryString(to.query.view);
   const section =
     legacyView === "fabric" ? communicationSection : legacyView === "attribution" ? requestEvidenceSection : null;
-  if (section) {
+  if (section || legacyView === "validation") {
     const query = { ...to.query };
     delete query.view;
-    return { ...section, query, hash: to.hash || section.hash };
+    return section ? { ...section, query, hash: to.hash || section.hash } : { name: "overview", query, hash: to.hash };
   }
   if (!isRouteViewId(legacyView)) return true;
 
@@ -122,9 +121,7 @@ export const router = createRouter({
     },
     {
       path: "/validation",
-      name: "validation",
-      component: () => import("../views/ValidationView.vue"),
-      meta: { workspace: "professional" },
+      redirect: { name: "overview" },
     },
     {
       path: "/evidence-agent",

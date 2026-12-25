@@ -16,7 +16,7 @@ describe("run-bound evidence panel", () => {
       routes: [
         { path: "/metrics", name: "metrics", component: { template: "<div />" } },
         { path: "/execution", name: "execution", component: { template: "<div />" } },
-        { path: "/validation", name: "validation", component: { template: "<div />" } },
+        { path: "/overview", name: "overview", component: { template: "<div />" } },
       ],
     });
     await router.push({ name: "metrics", query: { run: "run-f6b-panel" } });

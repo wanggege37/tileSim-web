@@ -28,7 +28,6 @@ describe("result page access", () => {
       isDemo: false,
       hasRun: true,
       hasMetrics: true,
-      hasValidation: true,
       hasRawEvidence: true,
       hasExecutionEvidence: true,
       hasReplayEvidence: true,
@@ -36,6 +35,7 @@ describe("result page access", () => {
       hasEvidenceLab: true,
     });
     expect(access.metrics.enabled).toBe(true);
+    expect(access).not.toHaveProperty("validation");
     expect(access).not.toHaveProperty("fabric");
     expect(access).not.toHaveProperty("attribution");
     expect(access.design_space.enabled).toBe(true);
@@ -46,7 +46,6 @@ describe("result page access", () => {
       isDemo: false,
       hasRun: true,
       hasMetrics: true,
-      hasValidation: true,
       hasRawEvidence: true,
       hasExecutionEvidence: true,
       hasReplayEvidence: true,
@@ -56,7 +55,6 @@ describe("result page access", () => {
     expect(access.overview.enabled).toBe(true);
     expect(access.execution.enabled).toBe(true);
     expect(access.replay.enabled).toBe(true);
-    expect(access.validation.enabled).toBe(true);
     expect(access.metrics.enabled).toBe(true);
     expect(access.design_space.enabled).toBe(false);
     expect(access.evidence_lab.enabled).toBe(false);
@@ -67,7 +65,6 @@ describe("result page access", () => {
       isDemo: false,
       hasRun: true,
       hasMetrics: false,
-      hasValidation: false,
       hasRawEvidence: false,
       hasExecutionEvidence: false,
       hasReplayEvidence: false,
@@ -75,7 +72,6 @@ describe("result page access", () => {
       hasEvidenceLab: false,
     });
     expect(access.metrics.enabled).toBe(false);
-    expect(access.validation.enabled).toBe(false);
     expect(access.raw_evidence.enabled).toBe(false);
     expect(access.execution.enabled).toBe(false);
     expect(access.replay.enabled).toBe(false);
@@ -88,7 +84,6 @@ describe("result page access", () => {
       isDemo: true,
       hasRun: false,
       hasMetrics: false,
-      hasValidation: false,
       hasRawEvidence: false,
       hasExecutionEvidence: false,
       hasReplayEvidence: false,

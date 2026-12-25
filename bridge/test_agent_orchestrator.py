@@ -132,6 +132,8 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["state"]["visited_pages"], ["metrics", "deleted-page"])
 
     def test_navigation_target_is_closed_and_never_repeats_visited_pages(self):
+        self.assertIn({"page_id": "overview", "route_name": "overview", "capabilities": ["overview", "validation", "run_bound"]}, page_directory())
+        self.assertNotIn("validation", {entry["page_id"] for entry in page_directory()})
         self.assertIn({"page_id": "metrics", "route_name": "metrics", "capabilities": ["metrics", "fabric", "run_bound"]}, page_directory())
         self.assertEqual(
             select_navigation_target(

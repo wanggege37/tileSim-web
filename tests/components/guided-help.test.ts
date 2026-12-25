@@ -95,11 +95,12 @@ describe("help documentation", () => {
     search.value = "";
     search.dispatchEvent(new Event("input"));
     await nextTick();
-    (panel.querySelector('[data-guide-id="validation"]') as HTMLElement).click();
+    expect(panel.querySelector('[data-guide-id="validation"]')).toBeNull();
+    (panel.querySelector('[data-guide-id="raw_evidence"]') as HTMLElement).click();
     await nextTick();
     await nextTick();
-    expect(panel.querySelector("h1")?.textContent).toBe("结果可信度");
-    expect(panel.querySelector('[aria-current="page"]')?.textContent).toContain("结果可信度");
+    expect(panel.querySelector("h1")?.textContent).toBe("原始证据");
+    expect(panel.querySelector('[aria-current="page"]')?.textContent).toContain("原始证据");
     expect(panel.querySelectorAll(".help-documentation-locate")).toHaveLength(0);
     expect(router.currentRoute.value.fullPath).toBe(initial);
     const link = panel.querySelector(".help-documentation-related a")!;

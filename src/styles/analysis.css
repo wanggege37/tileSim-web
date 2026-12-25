@@ -974,9 +974,6 @@
 .validation-evidence-disclosure > summary::-webkit-details-marker {
   display: none;
 }
-.validation-evidence-disclosure > summary h2 {
-  margin: 0;
-}
 .validation-evidence-disclosure > summary > svg {
   color: var(--muted);
   transition: transform var(--motion-fast) var(--ease-standard);

@@ -10,7 +10,6 @@ import { overviewGuide } from "./guides/overview";
 import { rawEvidenceGuide } from "./guides/raw-evidence";
 import { replayGuide } from "./guides/replay";
 import { unsupportedSchemaGuide } from "./guides/unsupported-schema";
-import { validationGuide } from "./guides/validation";
 
 export const guideRegistry = Object.freeze({
   overview: overviewGuide,
@@ -18,7 +17,6 @@ export const guideRegistry = Object.freeze({
   execution: executionGuide,
   replay: replayGuide,
   metrics: metricsGuide,
-  validation: validationGuide,
   design_space: designSpaceGuide,
   history: historyGuide,
   raw_evidence: rawEvidenceGuide,
@@ -33,7 +31,6 @@ export const viewGuides = Object.freeze({
   execution: executionGuide,
   replay: replayGuide,
   metrics: metricsGuide,
-  validation: validationGuide,
   design_space: designSpaceGuide,
   history: historyGuide,
   raw_evidence: rawEvidenceGuide,

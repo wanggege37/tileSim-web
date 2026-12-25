@@ -49,11 +49,10 @@ PUBLISHED_PAGE_DIRECTORY: tuple[dict[str, Any], ...] = tuple(
         "supports_run": page_id not in {"evidence_lab", "design_space", "history", "experiment"},
     }
     for page_id, capabilities in (
-        ("overview", ("overview",)),
+        ("overview", ("overview", "validation", "run_bound")),
         ("execution", ("execution", "attribution", "run_bound")),
         ("replay", ("execution_replay", "run_bound")),
         ("metrics", ("metrics", "fabric", "run_bound")),
-        ("validation", ("validation", "run_bound")),
         ("raw_evidence", ("raw_evidence", "run_bound")),
         ("evidence_agent", ("evidence_agent", "run_bound")),
         ("evidence_lab", ("evidence_lab",)),

@@ -47,7 +47,7 @@ const outputSubsystems: RunBoundEvidenceNode["subsystem"][] = ["S7", "S8", "S9"]
 const pageLinks = [
   { name: "metrics", label: "性能指标" },
   { name: "execution", label: "执行与资源" },
-  { name: "validation", label: "结果可信度" },
+  { name: "overview", label: "运行概览" },
 ] as const;
 const visiblePageLinks = computed(() => pageLinks.filter((page) => page.name !== route.name));
 const peerNodes = computed(

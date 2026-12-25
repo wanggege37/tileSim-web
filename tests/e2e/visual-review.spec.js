@@ -9,7 +9,6 @@ const routes = [
   "history",
   "execution",
   "metrics",
-  "validation",
   "design-space",
   "replay",
   "raw-evidence",

@@ -9,7 +9,6 @@ import {
   Layers3,
   PlayCircle,
   ScanSearch,
-  ShieldCheck,
   Workflow,
 } from "@lucide/vue";
 
@@ -20,7 +19,6 @@ export const pageIcons = {
   replay: PlayCircle,
   metrics: ChartNoAxesCombined,
   design_space: Layers3,
-  validation: ShieldCheck,
   raw_evidence: Braces,
   evidence_agent: FileSearch,
   evidence_lab: ScanSearch,

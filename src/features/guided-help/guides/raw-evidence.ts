@@ -50,8 +50,8 @@ export const rawEvidenceGuide = defineGuide({
     },
   ],
   next: {
-    label: "结果可信度",
-    routeName: "validation",
+    label: "运行概览",
+    routeName: "overview",
   },
   advanced: {
     title: "原始记录与复核",

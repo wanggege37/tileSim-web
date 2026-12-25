@@ -17,6 +17,7 @@ describe("professional-only routing", () => {
   });
 
   it.each([
+    ["validation", "overview", ""],
     ["fabric", "metrics", "#communication"],
     ["attribution", "execution", "#request-evidence"],
   ])("restores direct and query-style %s bookmarks to supported evidence", async (retired, name, hash) => {
