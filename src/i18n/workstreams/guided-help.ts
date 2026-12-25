@@ -170,15 +170,13 @@ export const guidedHelpEnglishCatalog: Readonly<Record<string, string>> = {
   指标与执行记录: "Metrics and execution records",
   "摘要指标用于定位等待和通信开销；结构化记录提供时间、稳定标识与依赖关系。网络完成或反压可通过资源操作与执行依赖影响运行时推进和请求指标。":
     "Summary metrics help locate waits and communication costs. Structured records provide timing, stable identities, and dependencies. Network completion or backpressure can affect runtime progress and request metrics through resource operations and execution dependencies.",
-  "执行详情记录统一时间轴上的状态推进。Analytical、DES、Cycle 是精度后端，不是业务层；Tile 是建模粒度，不是独立系统层或生命周期对象。":
-    "Execution details describe state transitions on the shared timeline. Analytical, DES, and Cycle are fidelity backends, not business layers. Tile is a modeling granularity, not an independent system layer or lifecycle object.",
   "KV Cache": "KV Cache",
   "保存注意力计算所需的键值状态。物理块、驻留和数据就绪属于资源语义。":
     "Stores key/value state used by attention. Physical blocks, residency, and data readiness belong to resource semantics.",
   "多个设备参与的归约、广播等通信语义，与缓存及设备性能建模并列。":
     "Communication operations such as reduction and broadcast across devices, modeled alongside cache and device performance.",
-  "管理统一时间轴、状态提交、等待与反馈以及精度后端。":
-    "Manages the shared timeline, state commits, waits, feedback, and fidelity backends.",
+  "管理统一时间轴、状态提交、等待与反馈。Analytical、DES、Cycle 是精度后端。Tile 是建模粒度，不是独立系统层或生命周期对象。":
+    "Manages the shared timeline, state commits, waits, and feedback. Analytical, DES, and Cycle are fidelity backends. Tile describes modeling granularity and has no independent system layer or lifecycle.",
   "复核执行记录时核对 Schema、字段来源、SHA-256 和 JSON Pointer。关联记录只支持其已声明的证据范围，不自动构成真实系统执行轨迹。":
     "Check schemas, field sources, SHA-256, and JSON Pointers when reviewing execution records. Associated records support only their declared evidence scope and do not automatically constitute a real-system execution trace.",
   "配置工作负载、Trace package、运行时和网络参数，检查仿真能力与请求预览后提交实验。":

@@ -31,12 +31,6 @@ export const executionGuide = defineGuide({
       body: "延迟因果排名只包含目标系统的已报告原因。统一仿真执行、校准验证和指标输出记录保留为审计证据，不作为延迟来源。",
       anchor: "execution-request-evidence",
     },
-    {
-      id: "host",
-      title: "仿真执行与控制平面",
-      body: "执行详情记录统一时间轴上的状态推进。Analytical、DES、Cycle 是精度后端，不是业务层；Tile 是建模粒度，不是独立系统层或生命周期对象。",
-      anchor: "execution-host",
-    },
   ],
   terms: [
     {
@@ -52,7 +46,8 @@ export const executionGuide = defineGuide({
     {
       id: "host",
       term: "仿真执行与控制平面",
-      definition: "管理统一时间轴、状态提交、等待与反馈以及精度后端。",
+      definition:
+        "管理统一时间轴、状态提交、等待与反馈。Analytical、DES、Cycle 是精度后端。Tile 是建模粒度，不是独立系统层或生命周期对象。",
     },
   ],
   next: {

@@ -1,24 +1,13 @@
 <script setup lang="ts">
 import { WorkloadEvidence } from "../features/run-evidence";
 import { reportLabel } from "../lib/subsystem-labels";
-import {
-  ArrowRight,
-  Braces,
-  ChevronDown,
-  Download,
-  GitBranch,
-  Layers3,
-  ShieldCheck,
-  Target,
-  TimerReset,
-} from "@lucide/vue";
+import { ArrowRight, Braces, ChevronDown, Download, GitBranch, Layers3, ShieldCheck, Target } from "@lucide/vue";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { isRequestEvidenceHash, requestEvidenceSection } from "../entities/navigation/model";
 import InlineEvidenceSection from "../components/InlineEvidenceSection.vue";
 import ExecutionReportNote from "../components/ExecutionReportNote.vue";
 import EmptyState from "../components/EmptyState.vue";
-import InlineHelp from "../components/InlineHelp.vue";
 import StatusPill from "../components/StatusPill.vue";
 import {
   attributionSource,
@@ -38,8 +27,6 @@ import {
 } from "../features/execution-inspector";
 import { formatNumber, formatPercent } from "../lib/format";
 import { useDashboard } from "../store/dashboard";
-import type { ExecutionStage } from "../contracts/report-model";
-import { isLosslessInteger, losslessIntegerToBigInt } from "../contracts/lossless-json";
 import type { LayerId } from "../features/execution-inspector";
 import { backendVersion } from "../lib/run-version";
 import { useI18n } from "../i18n";
@@ -137,10 +124,6 @@ const implementationNotes = computed(() => {
   ].filter((note) => note.value?.trim());
 });
 
-function stageKind(stage: ExecutionStage) {
-  return stage.stage_kind || (typeof stage.title === "string" ? stage.title.replaceAll(" ", "_") : "unknown");
-}
-
 function displayHeadline(layer: ExecutionLayer | undefined) {
   if (!layer?.headline) return "—";
   return formatNumber(layer.headline.value, 0);
@@ -148,16 +131,6 @@ function displayHeadline(layer: ExecutionLayer | undefined) {
 
 function friendlyHeadline(layer: ExecutionLayer | undefined) {
   return executionLayerHeadline(layer, displayHeadline(layer));
-}
-
-function durationUs(stage: ExecutionStage | undefined) {
-  if (!stage || !isLosslessInteger(stage.start_time_ps) || !isLosslessInteger(stage.end_time_ps)) return "—";
-  const delta = losslessIntegerToBigInt(stage.end_time_ps) - losslessIntegerToBigInt(stage.start_time_ps);
-  if (delta < 0n) return "—";
-  const hundredths = delta / 10_000n;
-  const whole = hundredths / 100n;
-  const fraction = String(hundredths % 100n).padStart(2, "0");
-  return `${formatNumber(String(whole))}.${fraction}`;
 }
 
 function displayValue(value: unknown, unit = "") {
@@ -560,46 +533,6 @@ async function exportInterpretationReport() {
             <LayerRecordTable v-if="selected.records.length" :records="selected.records" />
           </details>
         </article>
-
-        <details class="panel stage-panel execution-secondary-disclosure" data-help-anchor="execution-host">
-          <summary class="panel-header">
-            <div>
-              <p class="section-kicker">{{ t("仿真执行与控制平面") }}</p>
-              <span class="panel-title-with-help">
-                <h2>{{ t("统一时间轴记录") }}</h2>
-                <InlineHelp
-                  :text="`${t('这里记录各环节在同一模拟时间线上的开始和结束。')} ${t(
-                    '本页只重组当前后端报告。计数去重仅用于避免同一并列资源证据随多个网络阶段重复展示，不改变模拟结果，也不把关联证据升级为独立 trace。',
-                  )}`"
-                  :interactive="false"
-                />
-              </span>
-            </div>
-            <span>{{ t("{count} 个阶段", { count: result.stages.length }) }}</span>
-            <TimerReset :size="20" />
-            <ChevronDown :size="17" />
-          </summary>
-          <div class="stage-panel-body">
-            <ExecutionVisualizationPanel :visualization="result.timeline" compact />
-            <ol v-if="result.stages.length" class="stage-list">
-              <li v-for="stage in result.stages" :key="stage.stage_id">
-                <span>{{ executionLayerName(stage.subsystem) }}</span>
-                <div>
-                  <strong>{{ semanticField("stage_kind", stageKind(stage)).reportedLabel }}</strong>
-                  <small v-if="semanticField('stage_kind', stageKind(stage)).valueDescription">
-                    {{ semanticField("stage_kind", stageKind(stage)).valueDescription }}
-                  </small>
-                  <ExecutionReportNote :value="stage.detail" />
-                </div>
-                <small>{{ durationUs(stage) }} µs</small>
-                <ArtifactEvidenceLink
-                  :source-path="executionStageSource(state.bundle.execution_envelope?.stages || [], stage.stage_id)"
-                />
-              </li>
-            </ol>
-            <p v-else class="panel-empty-copy">{{ t("当前报告包没有 execution envelope 阶段记录。") }}</p>
-          </div>
-        </details>
       </section>
     </details>
 
