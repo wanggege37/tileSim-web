@@ -47,6 +47,10 @@ export function runFailure(run: Partial<ApiRun>) {
   } else if (cause.includes("Dense execution requires dynamic request rows (phase=request).")) {
     reason = t("算子执行需要阶段为 request 的动态请求。");
     action = t("请将按 Prefill 或 Decode 分行的请求改为完整的 request 行。");
+  } else if (cause.includes("DENSE_PD_CHUNK_EVENT_BUDGET_EXCEEDED")) {
+    action = t("请增大分块上限或改用整次传输。");
+  } else if (cause.includes("DENSE_PD_RANK_GROUP_MISMATCH")) {
+    action = t("请重新选择匹配的 Prefill 和 Decode 设备组。");
   } else if (cause.includes("DENSE_EVENT_BUDGET_EXCEEDED")) {
     reason = t(
       cause.includes("pressure callbacks included")

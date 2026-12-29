@@ -183,8 +183,15 @@ def assess(root, base, sha, before, after, web):
         if doc:
             require(doc.get("schema_version")=="tilesim.web-contract.v1" and isinstance(doc.get("fields"),dict),
                     "Invalid backend contract")
-        return doc.get("fields",{})
-    old_fields, fields = declaration(base), declaration(sha)
+        return doc.get("fields",{}), doc.get("capabilities", {})
+    (old_fields, old_caps), (fields, caps) = declaration(base), declaration(sha)
+    require(isinstance(old_caps, dict) and isinstance(caps, dict), "Invalid web capabilities")
+    contract.extend(capability_diff(old_caps, caps, "/web_capabilities"))
+    for feature, workload in (("dense_pd_handoff", "dense_pd_handoff"), ("request_metrics_only", "dense_timing")):
+        if feature in old_caps or feature in caps:
+            if (caps.get(feature) != "v1" or web_checks.get("declared", {}).get(feature) != "v1"
+                    or workloads.get(workload) != "passed"):
+                missing.append(feature)
     require(all(isinstance(field,dict) and field.get("type") for field in fields.values()), "Invalid field declaration")
     conflicts = []
     for name, field in fields.items():
@@ -213,6 +220,8 @@ def assess(root, base, sha, before, after, web):
         path, kind = item["path"], item["kind"]
         if kind=="mismatch":
             blocked.append(path)
+        elif path.startswith("/web_capabilities/"):
+            review.append(path)
         elif path.startswith("/declared/"):
             if not old_fields:
                 review.append("首次引入字段声明")

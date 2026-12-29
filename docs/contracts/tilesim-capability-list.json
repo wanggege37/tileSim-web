@@ -5,7 +5,7 @@
     "openapi": "../../bridge/contracts/openapi.json",
     "api_version": "tilesim.bridge.api.v1",
     "web_revision": "929839eb254ff115a10eba53410a70283636276d",
-    "schema_set_revision": "sha256:321ad15abd0648ce2a137cc90227263f63a56ab4a8c2363db7cf59738aae911f"
+    "schema_set_revision": "sha256:77d68163319d7d10d2c0c4bcbaf11df71b72e9bcf1ea4195a7a591866c4da31d"
   },
   "capabilities": {
     "site.check": {

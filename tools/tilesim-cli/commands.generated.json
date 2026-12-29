@@ -1,6 +1,6 @@
 {
   "apiVersion": "tilesim.bridge.api.v1",
-  "schemaRevision": "sha256:321ad15abd0648ce2a137cc90227263f63a56ab4a8c2363db7cf59738aae911f",
+  "schemaRevision": "sha256:77d68163319d7d10d2c0c4bcbaf11df71b72e9bcf1ea4195a7a591866c4da31d",
   "apiPath": "/api",
   "commands": {
     "site.check": {

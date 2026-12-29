@@ -58,6 +58,20 @@ class ReleaseRecordTests(unittest.TestCase):
         self.sums.write_text("b  bridge/server.py\nx  dist/app.js\n")
         self.assertNotEqual(result["binding"],self.assess()["binding"])
 
+    def test_physical_pd_requires_real_probe_and_review(self):
+        path = self.new / "deploy/web-contract.json"
+        path.parent.mkdir()
+        caps = {"dense_pd_handoff":"v1"}
+        path.write_text(json.dumps(dict(schema_version="tilesim.web-contract.v1", fields={}, capabilities=caps)))
+        self.assertEqual(self.assess()["state"],"blocked")
+        self.after["web_checks"].update(declared=caps)
+        self.after["web_checks"]["workloads"]["dense_pd_handoff"]="passed"
+        self.assertEqual(self.assess()["state"],"review_required")
+        (self.old/"deploy").mkdir()
+        (self.old/"deploy/web-contract.json").write_bytes(path.read_bytes())
+        path.unlink()
+        self.assertEqual(self.assess()["state"],"blocked")
+
     def test_web_checks_are_required_even_without_a_backend_diff(self):
         for key in ("features", "workloads"):
             for value in (None, False, "failed", "disabled", "missing_or_invalid"):

@@ -31,6 +31,10 @@ const route = inject(routeLocationKey, null) || { query: {} as LocationQuery },
   filter = ref(props.concise || props.compact ? "aggregate" : "all"),
   page = ref(0);
 const entry = computed(() => props.artifactManifest?.artifacts.find((e) => e.artifact_id === "request-attribution"));
+const exceedsBudget = computed(() => {
+  const bytes = entry.value?.bytes;
+  return bytes !== undefined && /^\d+$/.test(String(bytes)) && BigInt(bytes) > 16000000n;
+});
 const query = useQuery(
   {
     queryKey: computed(() => [
@@ -43,7 +47,8 @@ const query = useQuery(
     enabled: computed(() => Boolean(props.runId && entry.value && props.artifactManifest?.run_id === props.runId)),
     queryFn: async () => {
       if (entry.value!.schema_identity !== "tilesim.request_attribution.v1") throw new Error("unsupported_schema");
-      if (BigInt(entry.value!.bytes) > 16000000n) throw new Error("partial · 工件超出当前查看预算");
+      if (!/^\d+$/.test(String(entry.value!.bytes))) throw new Error("invalid_artifact_size");
+      if (exceedsBudget.value) throw new Error("partial · 工件超出当前查看预算");
       return fetchVerifiedArtifact(props.runId!, entry.value!, {
         backendRevision: props.backendIdentity,
         manifest: props.bridgeManifest,
@@ -149,7 +154,14 @@ const motionPreference = globalThis.matchMedia?.("(prefers-reduced-motion: reduc
 const reducedMotion = ref(motionPreference?.matches ?? false);
 const playing = ref(false);
 const localCursor = ref<bigint | null>(null);
-const cursor = computed(() => localCursor.value ?? BigInt(windowStart.value));
+const cursor = computed(() => localCursor.value ?? BigInt(props.cursorPs || windowStart.value));
+watch(
+  () => props.cursorPs,
+  () => {
+    stopPlay();
+    localCursor.value = null;
+  },
+);
 const playFraction = computed(() => timeRatio(String(cursor.value)) / 100);
 let playFrame = 0;
 let playStarted = 0;
@@ -178,10 +190,11 @@ function togglePlay() {
   if (reducedMotion.value) {
     const next = segments.value.find((segment) => BigInt(segment.row.startPs!) > cursor.value);
     if (next) seekSegment(next.row);
-    else localCursor.value = cursor.value === BigInt(windowEnd.value) ? null : BigInt(windowEnd.value);
+    else
+      localCursor.value = cursor.value >= BigInt(windowEnd.value) ? BigInt(windowStart.value) : BigInt(windowEnd.value);
     return;
   }
-  if (cursor.value >= BigInt(windowEnd.value)) localCursor.value = null;
+  if (cursor.value >= BigInt(windowEnd.value)) localCursor.value = BigInt(windowStart.value);
   playing.value = true;
   playStarted = performance.now();
   playOrigin = cursor.value;
@@ -366,7 +379,10 @@ const deviceHostEvidence = computed(() => {
       :artifact-manifest="artifactManifest"
       :bridge-manifest="bridgeManifest"
     />
-    <template v-if="records.length">
+    <p v-if="exceedsBudget" role="status">
+      {{ t("请求归因工件超过 16 MB，当前页面无法展示执行片段。请下载原始工件查看。") }}
+    </p>
+    <template v-else-if="records.length">
       <details v-if="!concise">
         <summary>已报告依赖</summary>
         <ul>

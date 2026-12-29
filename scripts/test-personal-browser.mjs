@@ -49,8 +49,8 @@ try {
     assert.deepEqual(await page.evaluate(async () => (await fetch("/api/runs")).json()), { runs: [] });
   };
   await page.goto(origin + "/skill");
-  await page.locator(".skill-guide__intro button").waitFor();
-  assert.equal(await page.locator("#account-name, #cli-code").count(), 0);
+  await page.locator("#account-name").waitFor();
+  assert.equal(await page.locator(".skill-guide__intro button, #cli-code").count(), 0);
   const download = await page.evaluate(async () => {
     const response = await fetch("/api/downloads/tilesim-toolkit.zip");
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -60,6 +60,10 @@ try {
   await page.goto(origin + "/overview");
   await page.getByRole("button", { name: "立即注册", exact: true }).click();
   await signIn(true);
+  await page.goto(origin + "/skill");
+  await page.locator(".skill-guide__intro button").waitFor();
+  assert.equal(await page.locator("#account-name, #cli-code").count(), 0);
+  await page.goto(origin + "/overview");
   await page.reload();
   await logout.waitFor();
   const session = (await page.context().cookies(origin)).find((cookie) => cookie.name === "__Host-tilesim");
@@ -106,6 +110,61 @@ try {
   await dialog.getByText("run-sample-42").waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
+  if (process.argv.includes("--physical-pd")) {
+    await logout.click();
+    await signIn(false);
+    for (const compact of [false, true]) {
+      await page.goto(origin + "/experiment");
+      await page.locator(".experiment-identity-panel .select-menu__trigger").first().click();
+      await page.getByRole("option", { name: "已登记工作负载" }).click();
+      const panel = page.locator(".workload-input");
+      const run = page.locator("button.run-submit");
+      await panel
+        .locator("select")
+        .first()
+        .selectOption(compact ? "dense_timing" : "dense_pd_handoff");
+      if (compact) {
+        await panel.getByLabel("报告模式").selectOption({ label: "精简报告" });
+      } else {
+        await panel.getByLabel("交接方式").selectOption({ label: "分块传输" });
+        await panel.getByRole("spinbutton").fill("4096");
+      }
+      assert(await run.isDisabled());
+      await panel.getByText("检查运行输入").click();
+      await panel.getByRole("status").waitFor();
+      await run.click();
+      await page.waitForURL(/\/overview\?run=run-/, { timeout: 30000 });
+      const id = new URL(page.url()).searchParams.get("run");
+      await page
+        .locator(".workload-summary")
+        .filter({ hasText: compact ? "精简报告" : "4096 B" })
+        .waitFor();
+      await page.goto(origin + "/replay?run=" + id);
+      if (compact) {
+        await page.locator(".workload-evidence").getByText("精简报告").waitFor();
+        assert.equal(await page.locator(".execution-replay-panel").count(), 0);
+      } else {
+        const rows = page.locator(".pd-transfers tbody tr");
+        await rows.first().waitFor();
+        assert.equal(await rows.count(), 16);
+        assert.equal(await rows.locator("strong").count(), 2);
+        await rows.locator(".artifact-evidence-link").first().click();
+        await page.waitForURL(/\/raw-evidence\?.*evidence_artifact=execution-replay/);
+        assert.match(new URL(page.url()).searchParams.get("evidence_pointer"), /^\/fabric\/timeline\/\d+$/);
+      }
+      await page.goto(origin + "/history");
+      const row = page.locator("tr").filter({ hasText: id });
+      await row.getByText(compact ? "完整重跑" : "复制并预检").click();
+      await panel.waitFor();
+      if (compact) await panel.locator("option:checked").filter({ hasText: "完整报告" }).waitFor({ state: "attached" });
+      else {
+        await panel.getByRole("spinbutton").waitFor();
+        assert.equal(await panel.getByRole("spinbutton").inputValue(), "4096");
+      }
+      assert(await run.isDisabled());
+    }
+    assert.equal((await page.evaluate(async () => (await fetch("/api/runs")).json())).runs.length, 2);
+  }
   await page.goto("about:blank");
   await page.unrouteAll({ behavior: "wait" });
   assert.deepEqual(errors, []);

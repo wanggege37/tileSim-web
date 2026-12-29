@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import PdTransfers from "./PdTransfers.vue";
 import RecoveryTimeline from "./RecoveryTimeline.vue";
 import OnlineSchedule from "./OnlineSchedule.vue";
 import WorkloadSource from "../../components/WorkloadSource.vue";
 import type { WorkloadCatalog } from "../../contracts/generated/bridge-contracts";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { queryClient } from "../../lib/query-client";
 import { useQuery } from "@tanstack/vue-query";
 import { bridgeApi } from "../../lib/api";
@@ -33,6 +34,8 @@ const entry = computed(() =>
     : undefined,
 );
 interface Evidence {
+  report_mode?: "request_metrics_only" | "full";
+  pd_handoff?: InstanceType<typeof PdTransfers>["$props"]["pd"];
   hardware?: {
     dtype: string;
     reserve_gb: number;
@@ -100,6 +103,11 @@ const query = useQuery(
         value.run_id !== props.runId ||
         value.schema_version !== "tilesim.bridge.workload_evidence.v1" ||
         !value.resource?.label ||
+        (value.resource.pd_profile &&
+          (!value.pd_handoff ||
+            value.pd_handoff.requests?.length !== value.request_count ||
+            !value.pd_handoff.requests.every((row) => Array.isArray(row.transfers) && row.transfers.length > 0))) ||
+        (value.report_mode === "request_metrics_only" && value.resource.resource_id !== "dense_timing") ||
         (value.request_count != null && value.request_count !== value.resource.request_count) ||
         (value.resource.physical_run_id != null && value.resource.physical_run_id !== value.physical_run_id) ||
         (value.resource.kind === "empirical" && value.sampling?.selected_records?.length !== value.request_count) ||
@@ -117,6 +125,14 @@ const query = useQuery(
   queryClient,
 );
 const evidence = query.data;
+const emit = defineEmits<{ reportMode: [mode: Evidence["report_mode"]] }>();
+watch(
+  evidence,
+  (value) => {
+    if (value?.run_id === props.runId) emit("reportMode", value?.report_mode);
+  },
+  { immediate: true },
+);
 const hardwareValid = computed(() => {
   const hw = evidence.value?.hardware;
   return (
@@ -144,11 +160,34 @@ const hardwareValid = computed(() => {
 
 <template>
   <div
-    v-if="entry && (!replayOnly || evidence?.recovery)"
+    v-if="
+      entry &&
+      (!replayOnly ||
+        evidence?.recovery ||
+        evidence?.pd_handoff ||
+        evidence?.report_mode === 'request_metrics_only' ||
+        query.isError.value)
+    "
     :class="compact ? 'workload-summary' : 'panel workload-evidence'"
   >
     <p v-if="query.isError.value" role="alert">{{ t("工作负载证据校验失败") }}</p>
     <template v-else-if="evidence">
+      <p v-if="evidence.report_mode === 'request_metrics_only'">
+        <strong>{{ t("精简报告") }}</strong> ·
+        {{ t("仅保留请求指标、运行事件与验证结果。回放和逐请求归因需完整重跑。") }}
+      </p>
+      <span v-if="compact && evidence.pd_handoff"
+        >{{ evidence.pd_handoff.layout_id }} ·
+        {{ evidence.pd_handoff.chunk_bytes ? evidence.pd_handoff.chunk_bytes + " B" : t("整次传输") }} ·
+      </span>
+      <PdTransfers
+        v-if="!compact && evidence.pd_handoff"
+        :pd="evidence.pd_handoff"
+        :manifest="manifest"
+        :replay="replayOnly"
+      >
+        <template #evidence-link="link"><slot name="evidence-link" v-bind="link" /></template>
+      </PdTransfers>
       <RecoveryTimeline
         v-if="!compact && evidence.recovery"
         :recovery="evidence.recovery"

@@ -45,7 +45,10 @@ export function createDashboardRunCoordinator({ applyBundle, setView }: Dashboar
       const run = state.history.runs.find((item) => item.run_id === runId);
       applyBundle(payload.reports, { runId, runName: run?.run_name || runId, inputs, artifactManifest });
       setView("overview");
-      session.notify(t("已载入该次运行的完整证据包。"), "positive");
+      session.notify(
+        t(run?.report_mode === "request_metrics_only" ? "已载入该次运行的精简报告。" : "已载入该次运行的完整证据包。"),
+        "positive",
+      );
     } catch (error) {
       session.notify(t("打开运行失败：{message}", { message: errorMessage(error) }), "danger");
     } finally {

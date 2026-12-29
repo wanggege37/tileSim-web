@@ -84,3 +84,17 @@ When requested, save a Markdown report, a CSV table for comparison, and JSON evi
 In CSV, put units in column names and include the run ID and source field. Quote fields containing commas, quotes, or line breaks and double embedded quotes. Preserve unavailable values with an explicit reason. Keep original large JSON integers losslessly and preserve raw artifact bytes when exporting verified artifacts.
 
 For exploration, maintain the candidate ledger as well as the summary. Link the actual saved paths in the response and note which replay files passed size and SHA-256 verification.
+
+## Physical KV handoff and report modes
+
+Cite the run ID, artifact and JSON pointer with units. For registered dense_pd_handoff read
+metrics /system_summary/pd_disaggregation for handoff_record_count (physical transfers),
+handoff_ready_event_count (request joins) and decode_wait_for_handoff_ps (sum of arrival-to-ready
+intervals including prefill). Read /request_metrics for kv_pd_handoff_wait_ps and kv_bytes_migrated.
+Check execution-replay /fabric/timeline and runtime-events /events for the last rank delivery and
+kv_handoff_ready. Prefill produces the first token. Never add overlapping chunk durations or infer
+that chunking is faster. Preserve historical zeros and distinguish fixed-delay PD.
+The synthetic example is uncalibrated. With request_metrics_only, replay and attribution are
+omitted by design. A raw device_wait_ps of zero in that mode cannot establish the absence of device waits. Use History to rerun with full reports. To change options open /experiment,
+choose Registered workload, select a layout and run preflight. Only the signed-in workbench
+submits these options. Do not place them in anonymous scenario requests.

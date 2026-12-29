@@ -83,6 +83,9 @@ Agent Harness 阶段 5 local-dev 批处理已通过 `LOCAL_PHASE5_PASS`，但仍
 
 ### 架构、部署与研究
 
+- [物理交接与精简报告测评](architecture/PD_HANDOFF_EVALUATION.md) 列出候选版本实测数值、可复跑步骤和未验收部分。
+- [PD 分块交接与前后端对齐开发计划](architecture/PD_HANDOFF_ALIGNMENT_PLAN.md) 以 1b4f11d7 为基线，列出指标修复、实验配置、结果与回放、发布检查、助手和精简报告的分批交付与验收条件。
+
 - [当前 5175 内网 HTTP 试用](deployment/PERSONAL_HTTP_TRIAL.md) 记录实际入口、Skill 下载、Agent 调用 CLI 的网页授权方式、账号限制、备份与检查、验证结果及回滚。旧站已停，正式 HTTPS 暂缓。
 
 - [个人版内网发布手册](deployment/PERSONAL_RELEASE.md) 说明 Ubuntu 22.04 离线包校验与安装、后端构建、独立环境、Nginx 和 systemd 配置、上线与回退步骤。

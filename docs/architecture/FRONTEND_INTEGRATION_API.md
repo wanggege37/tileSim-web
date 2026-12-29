@@ -1,5 +1,12 @@
 # TileSim 前端对接接口手册
 
+**物理 PD 与精简报告的候选接口**　[开发计划](PD_HANDOFF_ALIGNMENT_PLAN.md#contracts) · [测评与兼容性](PD_HANDOFF_EVALUATION.md)。以下接口已在隔离环境运行，站点是否启用须查 B09。下文 H5 的 C01 顶层 `report_mode` 是早期设想。
+
+- B09 资源 `dense_pd_handoff` 携带 `pd_profile` 与 `report_modes`。当前布局为 `tp2_to_tp2`、`tp1_to_tp1`。允许 1024 至 65536 的整数字节，推荐选项为 4096、6000。该范围是登记示例的预算限制。
+- B10 在资源 ID 和摘要外提交 `pd_handoff`，其中 `layout_id` 必填。整次传输省略 `chunk_bytes`。PD 只允许 `full`。普通 `dense_timing` 可提交 `report_mode=request_metrics_only`，与硬件覆盖互斥。未传模式按完整报告处理。
+- C01 继续只引用 workload_intake 的 preview_id 和 input_sha256。账号、工作区、版本、资源、拓扑或选项变化需重新预检。无效选项响应包含字段路径。历史中的重新运行保留选项，重新签发票据。
+- D 组的 workload-evidence 新增可选 report_mode 和 pd_handoff。后者包含请求级就绪、Decode 时间、字节、等待及受控模板下的传输明细，使用 hashes 关联指标、事件、归因和回放。精简模式的设备等待与瓶颈原因不用于归因。
+
 [返回分阶段方案](FRONTEND_INTEGRATION_PLAN.md) · [版本核对与实测](BACKEND_WEB_ALIGNMENT_6cc17c33.md) · [OpenAPI](../../bridge/contracts/openapi.json) · [个人版分发](../../bridge/api/personal.py) · [Bridge 实现](../../bridge/server.py)
 
 **使用范围**　以对齐清单中的 5175 个人版与 Web 工作树为准。A–F 记录本地工作树 42 项业务操作（含新增 B08–B10），表内路径统一加 `/api`。G 是独立 5176 管理站。H 记录阶段设计及已接入范围，包含后端已有、Bridge 尚未开放的字段。不凭本地 CLI、桌面路由或某份样例推断线上能力。

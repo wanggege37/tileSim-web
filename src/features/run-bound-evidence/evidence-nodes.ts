@@ -1,3 +1,4 @@
+import { nonCollectivePhase } from "../../lib/phase-classification";
 import type { EvidenceRef, PhaseFabricContribution, RequestMetric, SubjectRef } from "../../contracts/report-model";
 import {
   artifactAvailability,
@@ -99,7 +100,7 @@ function peerNode(
     );
   const phaseValue = phase.value;
   const field = subsystem === "S3" ? "memory_event_id" : subsystem === "S4" ? "device_task_id" : "collective_id";
-  if (subsystem === "S5" && phaseValue.not_s5_collective === true)
+  if (subsystem === "S5" && nonCollectivePhase(phaseValue))
     return unavailableNode("S5", title, "not_applicable", "后端明确标记 not_s5_collective。");
   const entityId = phaseValue[field];
   if (typeof entityId !== "string" || !entityId)

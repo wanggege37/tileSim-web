@@ -231,13 +231,8 @@ function collectiveAlgorithmSummaries(routes: ReplayRoute[]): ReplayCollectiveAl
   return summaries;
 }
 
-function attachCollectiveAlgorithms(
-  collective: ReplayCollectiveModel,
-  routes: ReplayRoute[],
-): ReplayCollectiveModel {
-  const byPhase = new Map(
-    routes.flatMap((route) => (route.phaseId ? [[route.phaseId, route] as const] : [])),
-  );
+function attachCollectiveAlgorithms(collective: ReplayCollectiveModel, routes: ReplayRoute[]): ReplayCollectiveModel {
+  const byPhase = new Map(routes.flatMap((route) => (route.phaseId ? [[route.phaseId, route] as const] : [])));
   const steps = collective.steps.map((step) => {
     const route = byPhase.get(step.phaseId);
     if (!route?.collectiveAlgorithm && !route?.requestedCollectiveAlgorithm) return step;
@@ -589,8 +584,17 @@ export function normalizeFabricRoutes(
     let state: ReplayRouteState = routeFallback(raw)
       ? "route_unavailable"
       : topologyState || (actualPath.length === 0 ? "no_path" : completePath ? "available" : "partial");
-    const reportedCollectiveAlgorithm = stringValue(raw.collective_algorithm);
-    const requestedAlgorithm = requestedCollectiveAlgorithm(raw, reportedCollectiveAlgorithm);
+    const annotations = record(raw.resource_annotations);
+    const cacheTransfer =
+      annotations.source_module === "kv_cache" ||
+      annotations.not_s5_collective === "true" ||
+      annotations.not_s5_collective === true ||
+      !!annotations.pd_handoff_id ||
+      annotations.transfer_kind === "pd_kv_handoff";
+    const reportedCollectiveAlgorithm = cacheTransfer ? undefined : stringValue(raw.collective_algorithm);
+    const requestedAlgorithm = cacheTransfer
+      ? undefined
+      : requestedCollectiveAlgorithm(raw, reportedCollectiveAlgorithm);
     const start = integerString(raw.start_time_ps);
     const end = integerString(raw.finish_time_ps ?? raw.end_time_ps);
     const hasRouteTimingFields =
@@ -660,7 +664,7 @@ export function normalizeFabricRoutes(
       routeId,
       requestId: stringValue(raw.request_id),
       phaseId: stringValue(raw.phase_id),
-      collectiveId: stringValue(raw.collective_id),
+      collectiveId: cacheTransfer ? undefined : stringValue(raw.collective_id),
       collectiveAlgorithm: reportedCollectiveAlgorithm,
       requestedCollectiveAlgorithm: requestedAlgorithm,
       actualPath,

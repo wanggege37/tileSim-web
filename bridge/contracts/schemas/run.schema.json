@@ -8,6 +8,16 @@
     "run_id": { "type": "string", "pattern": "^run-[A-Za-z0-9._-]+$" },
     "run_name": { "type": ["string", "null"] },
     "status": { "enum": ["preparing", "running", "completed", "failed", "cancelled", "incomplete"] },
+    "report_mode": { "enum": ["full", "request_metrics_only"] },
+    "pd_handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layout_id"],
+      "properties": {
+        "layout_id": { "type": "string" },
+        "chunk_bytes": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
     "input_mode": { "enum": ["controls", "json", "trace_package", "workload", "legacy"] },
     "created_at": { "type": "string" },
     "finished_at": { "type": "string" },

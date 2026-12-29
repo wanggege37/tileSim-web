@@ -1586,6 +1586,8 @@ async function installFixtureApi(
       };
     } else if (path === "/api/workload-intakes/preview" && fixture.workloadEvidence) {
       payload = {
+        pd_handoff: route.request().postDataJSON().pd_handoff,
+        report_mode: route.request().postDataJSON().report_mode,
         recovery: route.request().postDataJSON().recovery,
         hardware: route.request().postDataJSON().hardware,
         online_policy: route.request().postDataJSON().online_policy,
@@ -3074,8 +3076,11 @@ test("language switch updates the desktop workspace and survives reload", async 
   await expect(page.getByRole("heading", { name: "Request latency comparison" })).toBeVisible();
   await expect(page.locator(".visualization-reading-protocol")).toHaveCount(0);
   await expect(page.locator(".visualization-title-line .inline-help__bubble").first()).toContainText("first response");
-  await page.getByRole("button", { name: /Result confidence/ }).click();
-  await expect(page.getByRole("heading", { name: "Supporting evidence", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Run overview", exact: true }).click();
+  const confidence = page.locator(".validation-evidence-disclosure");
+  await expect(confidence.locator(".confidence-title")).toHaveText("Result confidence");
+  await confidence.locator(":scope > summary").click();
+  await expect(confidence.locator(".validation-claim")).toContainText("Allowed claim scope");
   await page.locator(".new-run-button").click();
   await expect(page.getByRole("heading", { name: "Review and run" })).toBeVisible();
   await page.getByRole("button", { name: "Execution and resources", exact: true }).click();
@@ -4707,6 +4712,95 @@ test("failed simulation keeps the cause available at submission and in history a
   expect(failures).toEqual([]);
 });
 
+test("physical PD preflight binds layout, whole transfers and chunk bytes", async ({ page }) => {
+  const fixture = {
+    ...fixtureCase("synthetic-s1-s6-complete"),
+    workloadEvidence: {
+      resource: {
+        resource_id: "dense_pd_handoff",
+        kind: "workload",
+        sha256: "a".repeat(64),
+        bytes: 4000,
+        request_count: 2,
+        label: "Physical PD",
+        model_id: "dense-pd",
+        report_modes: ["full"],
+        pd_profile: {
+          default_layout_id: "tp2_to_tp2",
+          default_transfer: "whole",
+          allowed_chunk_bytes: [4096, 6000],
+          min_chunk_bytes: 1024,
+          max_chunk_bytes: 65536,
+          layouts: [
+            { layout_id: "tp2_to_tp2", prefill_devices: ["gpu0", "gpu1"], decode_devices: ["gpu2", "gpu3"] },
+            { layout_id: "tp1_to_tp1", prefill_devices: ["gpu0"], decode_devices: ["gpu2"] },
+          ],
+        },
+      },
+    },
+  };
+  const errors = await openFixture(page, fixture, "experiment", {
+    capabilities: { ...f8Capabilities, workload_intake: true },
+  });
+  await page.locator(".experiment-identity-panel .select-menu__trigger").first().click();
+  await page.getByRole("option", { name: "已登记工作负载" }).click();
+  const panel = page.locator(".workload-input"),
+    run = page.locator("button.run-submit");
+  async function preflight() {
+    const req = page.waitForRequest((r) => r.url().endsWith("/workload-intakes/preview"));
+    await panel.getByText("检查运行输入").click();
+    await expect(run).toBeEnabled();
+    return (await req).postDataJSON();
+  }
+  await expect(panel).toContainText("gpu2, gpu3");
+  expect((await preflight()).pd_handoff).toEqual({ layout_id: "tp2_to_tp2" });
+  await panel.getByLabel("交接方式").selectOption({ index: 1 });
+  await expect(run).toBeDisabled();
+  expect((await preflight()).pd_handoff.chunk_bytes).toBe(4096);
+  await panel.getByRole("spinbutton").fill("0");
+  await expect(run).toBeDisabled();
+  await expect(panel.getByText("检查运行输入")).toBeDisabled();
+  await panel.getByLabel("设备布局").selectOption("tp1_to_tp1");
+  await panel.getByRole("spinbutton").fill("6000");
+  expect((await preflight()).pd_handoff).toEqual({ layout_id: "tp1_to_tp1", chunk_bytes: 6000 });
+  await panel.getByLabel("交接方式").selectOption({ index: 0 });
+  await expect(run).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test("compact report preflight is explicit and cannot silently keep an old ticket", async ({ page }) => {
+  const fixture = {
+    ...fixtureCase("synthetic-s1-s6-complete"),
+    workloadEvidence: {
+      resource: {
+        resource_id: "dense_timing",
+        kind: "workload",
+        sha256: "a".repeat(64),
+        bytes: 4000,
+        request_count: 1,
+        label: "Dense",
+        model_id: "dense",
+        report_modes: ["full", "request_metrics_only"],
+      },
+    },
+  };
+  const errors = await openFixture(page, fixture, "experiment", {
+    capabilities: { ...f8Capabilities, workload_intake: true },
+  });
+  await page.locator(".experiment-identity-panel .select-menu__trigger").first().click();
+  await page.getByRole("option", { name: "已登记工作负载" }).click();
+  const panel = page.locator(".workload-input"),
+    run = page.locator("button.run-submit");
+  await panel.getByLabel("报告模式").selectOption({ index: 1 });
+  const req = page.waitForRequest((r) => r.url().endsWith("/workload-intakes/preview"));
+  await panel.getByText("检查运行输入").click();
+  expect((await req).postDataJSON().report_mode).toBe("request_metrics_only");
+  await expect(run).toBeEnabled();
+  await panel.getByLabel("报告模式").selectOption({ index: 0 });
+  await expect(run).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 test("registered workload checks inputs once and reopens verified execution evidence", async ({ page }) => {
   const fixture = {
     ...fixtureCase("synthetic-s1-s6-complete"),
@@ -4789,7 +4883,10 @@ test("registered workload checks inputs once and reopens verified execution evid
   expect(errors).toEqual([]);
 });
 
-test("two tabs refresh a changed backend without losing drafts or submitting stale inputs", async ({ page, context }) => {
+test("two tabs refresh a changed backend without losing drafts or submitting stale inputs", async ({
+  page,
+  context,
+}) => {
   test.setTimeout(60000);
   const other = await context.newPage();
   const fixture = fixtureCase("synthetic-s1-s6-complete");
@@ -4807,9 +4904,15 @@ test("two tabs refresh a changed backend without losing drafts or submitting sta
     await tab.route("**/api/health", (route) =>
       route.fulfill({
         json: {
-          execution_ready: true, cli_available: true, versions_match: true, state_digests_match: true,
-          source_revision: "fixture-next", build_revision: "fixture-next", deployment_ref: "fixture:f2",
-          source_state_digest: "next", build_state_digest: "next",
+          execution_ready: true,
+          cli_available: true,
+          versions_match: true,
+          state_digests_match: true,
+          source_revision: "fixture-next",
+          build_revision: "fixture-next",
+          deployment_ref: "fixture:f2",
+          source_state_digest: "next",
+          build_state_digest: "next",
         },
       }),
     );

@@ -5073,6 +5073,9 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 return write_json(self, HTTPStatus.OK, result)
             except HarnessContractError as error:
                 return harness_error(self, error)
+            except workloads.pd_handoff.InvalidOption as error:
+                return write_error(self, 400, "invalid_workload", "Invalid workload option.",
+                                   field_path=str(error), retryable=False)
             except workloads.StalePreview:
                 return write_error(self, 409, "workload_changed", "Refresh the workload catalog.", retryable=False)
             except (OSError, TypeError, ValueError, KeyError):
@@ -5450,6 +5453,8 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                     }
                     if workload is not None:
                         metadata.update(input_mode="workload", workload_resource=workload["item"],
+                                        report_mode=workload.get("report_mode", "full"),
+                                        **({"pd_handoff": workload["pd_handoff"]} if workload.get("pd_handoff") else {}),
                                         workload_input_sha256=workload["input_sha256"], design_space_mode="not_applicable")
                     if trace_package_inspection is not None:
                         metadata["trace_package"] = {

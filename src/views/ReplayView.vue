@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { WorkloadEvidence } from "../features/run-evidence";
 import ArtifactEvidenceLink from "../components/ArtifactEvidenceLink.vue";
-import { backendVersion } from "../lib/run-version";
+import { backendVersion, evidenceAgentBackendIdentity } from "../lib/run-version";
 import EmptyState from "../components/EmptyState.vue";
 import { ExecutionReplayPanel } from "../features/execution-replay";
-import { evidenceAgentBackendIdentity } from "../features/evidence-agent";
 import { useResultPageAccess } from "../features/result-surface";
 import { useDashboard } from "../store/dashboard";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 const { state } = useDashboard();
+const compactRun = ref<string | null>(null);
 const { operator } = useResultPageAccess(state);
 const identity = computed(
   () => (state.bridge.identity && evidenceAgentBackendIdentity(state.bridge.identity)) || "unknown",
@@ -42,12 +42,17 @@ const hasResult = computed(() =>
       :manifest="state.artifactManifest"
       :identity="identity"
       :backend="backendVersion(state.history.runs.find((row) => row.run_id === state.runId))"
+      @report-mode="(mode) => (compactRun = mode === 'request_metrics_only' ? state.runId : null)"
     >
       <template #evidence-link="{ source, label }"
         ><ArtifactEvidenceLink :source-path="source" :label="label"
       /></template>
     </WorkloadEvidence>
     <ExecutionReplayPanel
+      v-if="
+        (!compactRun || compactRun !== state.runId) &&
+        state.history.runs.find((row) => row.run_id === state.runId)?.report_mode !== 'request_metrics_only'
+      "
       :run-name="state.runName || undefined"
       :run-id="state.runId"
       :bundle="state.bundle"

@@ -877,6 +877,14 @@ export interface ReportBundle {
 }
 
 export interface RuntimeTraceInput {
+  runtime_config?: { default_participants?: string[]; prefill_decode_separation?: boolean; [key: string]: unknown };
+  dense_execution?: {
+    pd_decode_devices?: string[];
+    pd_decode_device?: string;
+    pd_prefill_device?: string;
+    pd_handoff_chunk_bytes?: number;
+    [key: string]: unknown;
+  };
   trace_name?: string;
   policy?: {
     batch_scheduler?: string;

@@ -142,6 +142,13 @@ def workload_failure(directory: Path, stderr: bytes | str) -> tuple[str, dict]:
         return "Workload input rejected before evidence publication.", {}
     stage = match.group(1)
     reason = f"Workload {stage} step failed."
+    diagnostic = directory / "result" / (stage + ".stderr")
+    if diagnostic.is_file() and not diagnostic.is_symlink() and diagnostic.stat().st_size < 1024 * 1024:
+        message = diagnostic.read_bytes().decode("utf-8", "replace")
+        for code, key in (("DENSE_PD_CHUNK_EVENT_BUDGET_EXCEEDED", "chunk_bytes"),
+                          ("DENSE_PD_RANK_GROUP_MISMATCH", "layout_id")):
+            if code in message:
+                return code, dict(cli_error_code=code, cli_field_path="/pd_handoff/" + key)
     output = directory / "result" / (stage + ".stdout")
     try:
         if output.is_symlink() or not output.is_file() or output.stat().st_size > 1024 * 1024:
@@ -571,6 +578,7 @@ def execute_run(
             completed.returncode == 0
             and scenario.get("to") == "S6"
             and validate_execution_replay is not None
+            and not (workload and workload.get("report_mode") == "request_metrics_only")
             # Preserve the primary-artifact failure classification when the
             # CLI produced no valid run result at all.  Replay verification is
             # meaningful only after the canonical run artifact exists; this
