@@ -28,14 +28,13 @@ import {
 import { formatNumber, formatPercent } from "../lib/format";
 import { useDashboard } from "../store/dashboard";
 import type { LayerId } from "../features/execution-inspector";
-import { backendVersion } from "../lib/run-version";
+import { backendVersion, evidenceAgentBackendIdentity } from "../lib/run-version";
 import { useI18n } from "../i18n";
 import ArtifactEvidenceLink from "../components/ArtifactEvidenceLink.vue";
 import { useEvidenceSelectionStore } from "../stores/evidence-selection";
 import { useAssistantSelection } from "../features/agent-copilot-shell";
 import { useEvidenceAgentStore } from "../stores/evidence-agent";
 import { ReportCoveragePanel } from "../features/report-coverage";
-import { evidenceAgentBackendIdentity } from "../features/evidence-agent";
 
 type ExecutionResult = ReturnType<typeof buildExecutionResult>;
 type ExecutionLayer = ExecutionResult["layers"][number];
@@ -173,6 +172,7 @@ async function exportStructuredReport() {
       runId: state.runId,
       runName: state.runName,
       backendRevision: backendVersion(state.history.runs.find((run) => run.run_id === state.runId)),
+      reportMode: state.history.runs.find((run) => run.run_id === state.runId)?.report_mode,
       artifactManifest: state.artifactManifest,
       selectedRequestId: selectedEvidenceRequestId.value,
     });

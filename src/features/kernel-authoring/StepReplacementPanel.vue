@@ -291,7 +291,13 @@ function arm(stepId: string) {
     return;
   }
   selectedIds.value = [step.id];
-  activeId.value = step.id;
+  // A partition window selects a phase, but the editor is anchored to a graph node.
+  const anchors = replaceableSteps.value.filter(
+    (node) => node.phase === step.phase && node.requestId === step.requestId,
+  );
+  activeId.value = step.operation
+    ? step.id
+    : ((anchors.find((node) => node.id === activeId.value) ?? anchors[0])?.id ?? "");
   armedStepId.value = "";
 }
 function previewExample() {
@@ -344,6 +350,23 @@ function onChildChange(input: CreateRunRequest["execution_input"] | null, ready:
   emit("change", input, ready && issues.length === 0 && !capabilityBlocked.value);
 }
 
+// Aligning phase-specific rows to dynamic requests can change which row
+// represents Prefill in the graph. Keep the chosen operation only when the
+// original request still exists and the same phase is still available.
+watch(replaceableSteps, (visible, previous) => {
+  if (!mode.value || activeStep.value) return;
+  const step = previous.find((item) => item.id === activeId.value);
+  if (!step) return;
+  const replacement = visible.find((item) => item.phase === step.phase && item.operation === step.operation);
+  if (!replacement) return;
+  const windowMode = mode.value === "execution_partition";
+  const oldId = windowMode ? `${step.requestId}/${step.phase}` : step.id;
+  if (!steps.value.some((item) => item.id === oldId)) return;
+  const newId = windowMode ? `${replacement.requestId}/${replacement.phase}` : replacement.id;
+  activeId.value = replacement.id;
+  selectedIds.value = [...new Set(selectedIds.value.map((id) => (id === oldId ? newId : id)))];
+});
+
 watch(steps, (next) => {
   if (!armedStepId.value) return;
   if (next.some((step) => step.id === armedStepId.value)) arm(armedStepId.value);
@@ -377,7 +400,11 @@ watch(modelBinding, (binding) => {
       <p v-if="query.data.value?.authoring && !scenarioQualified" class="operator-warning" role="alert">
         当前场景与精度不在 Bridge 声明的执行替换资格内。
       </p>
-      <p v-if="modelBinding.status !== 'matched'" class="operator-warning" role="alert" data-model-binding-warning>
+      <p v-if="query.isPending.value" role="status">等待中 · 正在读取并探测后端能力</p>
+      <p v-else-if="query.error.value" class="operator-warning" role="alert">
+        无法连接本地执行服务，暂时不能读取替换能力。
+      </p>
+      <p v-else-if="modelBinding.status !== 'matched'" class="operator-warning" role="alert" data-model-binding-warning>
         {{ modelBindingMessage }}
       </p>
       <div v-else-if="tracks.length" class="step-flow">
@@ -417,10 +444,6 @@ watch(modelBinding, (binding) => {
               </template>
             </section>
           </div>
-          <p v-if="query.isPending.value" role="status">等待中 · 正在读取并探测后端能力</p>
-          <p v-else-if="query.error.value" class="operator-warning" role="alert">
-            无法连接本地执行服务，暂时不能读取替换能力。
-          </p>
         </div>
         <aside class="step-flow__editor" :aria-label="activeStep ? stepText(activeStep) : '替换'">
           <p v-if="fixedNote && !activeStep">{{ fixedNote }}</p>

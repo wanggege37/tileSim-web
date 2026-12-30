@@ -181,6 +181,26 @@ describe("step replacement window", () => {
     wrapper.unmount();
   });
 
+  it("keeps the chosen Prefill operation when the first decode row becomes dynamic", async () => {
+    const prefill = standardRuntime.requests[0];
+    const requests = [{ ...prefill, request_id: "decode-first", phase: "decode", decode_tokens: 1 }, prefill];
+    const wrapper = await panel({ ...standardRuntime, requests });
+    await wrapper.findAll('[data-operation="norm_qkv"]').at(-1)!.trigger("click");
+    await wrapper.get('input[value="kernel_strategy"]').setValue();
+    await wrapper.setProps({
+      runtimeJson: JSON.stringify({
+        ...standardRuntime,
+        requests: requests.map((row) => ({ ...row, phase: "request" })),
+      }),
+    });
+    await flushPromises();
+    expect(wrapper.get('[aria-current="step"]').attributes("data-operation")).toBe("norm_qkv");
+    expect(wrapper.get(".step-flow__editor header").text()).toContain("Prefill");
+    expect(wrapper.get('input[value="kernel_strategy"]').element).toHaveProperty("checked", true);
+    expect(wrapper.find(".operator-authoring").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
   it("opens the execution partition editor on the already selected node", async () => {
     const wrapper = await panel();
     await wrapper
@@ -188,6 +208,12 @@ describe("step replacement window", () => {
       .find((button) => button.text() === "Attention 输出")!
       .trigger("click");
     await wrapper.get('input[value="execution_partition"]').setValue();
+    await flushPromises();
+    expect(wrapper.text()).toContain("拓扑排序预览");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "插入已验证示例")!
+      .trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("拓扑排序预览");
     expect(wrapper.text()).not.toContain("点选流程中的一步。");

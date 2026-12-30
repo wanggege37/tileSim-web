@@ -1,6 +1,6 @@
 // Generated from bridge/contracts OpenAPI and JSON Schema. Do not edit by hand.
 
-export const BRIDGE_SCHEMA_SET_REVISION = "sha256:321ad15abd0648ce2a137cc90227263f63a56ab4a8c2363db7cf59738aae911f";
+export const BRIDGE_SCHEMA_SET_REVISION = "sha256:77d68163319d7d10d2c0c4bcbaf11df71b72e9bcf1ea4195a7a591866c4da31d";
 
 export type CreateRunRequest = {
   [k: string]: unknown;
@@ -2284,6 +2284,11 @@ export interface ApiRun {
   run_id: string;
   run_name?: string | null;
   status?: "preparing" | "running" | "completed" | "failed" | "cancelled" | "incomplete";
+  report_mode?: "full" | "request_metrics_only";
+  pd_handoff?: {
+    layout_id: string;
+    chunk_bytes?: number;
+  };
   input_mode?: "controls" | "json" | "trace_package" | "workload" | "legacy";
   created_at?: string;
   finished_at?: string;
@@ -5583,6 +5588,19 @@ export interface WorkloadCatalog {
       max_attempts: number;
       pause_ps: number;
     };
+    pd_profile?: {
+      layouts: {
+        layout_id: string;
+        prefill_devices: string[];
+        decode_devices: string[];
+      }[];
+      default_layout_id: string;
+      default_transfer: "whole";
+      allowed_chunk_bytes: number[];
+      min_chunk_bytes: number;
+      max_chunk_bytes: number;
+    };
+    report_modes?: ("full" | "request_metrics_only")[];
   }[];
 }
 
@@ -5612,6 +5630,11 @@ export interface WorkloadPreviewRequest {
     mode: "retain" | "recompute" | "first" | "retry";
     failed_device?: string;
   };
+  pd_handoff?: {
+    layout_id: string;
+    chunk_bytes?: number;
+  };
+  report_mode?: "full" | "request_metrics_only";
 }
 
 export interface WorkloadPreview {
@@ -5663,6 +5686,19 @@ export interface WorkloadPreview {
       max_attempts: number;
       pause_ps: number;
     };
+    pd_profile?: {
+      layouts: {
+        layout_id: string;
+        prefill_devices: string[];
+        decode_devices: string[];
+      }[];
+      default_layout_id: string;
+      default_transfer: "whole";
+      allowed_chunk_bytes: number[];
+      min_chunk_bytes: number;
+      max_chunk_bytes: number;
+    };
+    report_modes?: ("full" | "request_metrics_only")[];
   };
   hardware?: {
     dtype: "float16" | "bfloat16";
@@ -5679,6 +5715,11 @@ export interface WorkloadPreview {
     mode: "retain" | "recompute" | "first" | "retry";
     failed_device?: string;
   };
+  pd_handoff?: {
+    layout_id: string;
+    chunk_bytes?: number;
+  };
+  report_mode?: "full" | "request_metrics_only";
 }
 
 export interface CancelRunRequest {

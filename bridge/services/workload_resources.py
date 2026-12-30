@@ -6,12 +6,13 @@ import json
 from pathlib import Path
 import tempfile
 
-from services import hardware, recovery, trace_packages
+from services import hardware, pd_handoff, recovery, trace_packages
 from services.client_delivery import validate_profile
 from services.online_policy import validate_template
 
 RESOURCES = {"tilelang_model": "TileLang · CPU Dense", "dense_timing": "Dense · Llama 3 8B"}
 EXAMPLES = {
+    pd_handoff.NAME: ("workload", "Dense · Physical PD handoff"),
     "rank_recovery": ("workload", "Recovery · Dense TP2"),
     "s0_synthetic": ("synthetic", "Synthetic · Llama 3 8B"),
     "sealed_short": ("package", "Trace · Short prompt"),
@@ -74,7 +75,7 @@ def resource(root, name, *, package_root=None, inspect_cli=None):
         require(path.resolve() == path and path.is_file() and path.stat().st_size <= 1024**2)
         return path.read_bytes()
 
-    topology = read("rank_recovery/topology.json" if name == "rank_recovery" else
+    topology = read(name + "/topology.json" if name in ("rank_recovery", pd_handoff.NAME) else
                     "modular_fabric_scenario.json" if kind == "synthetic" else "dense_timing/topology.json")
     require(isinstance(json.loads(topology)["topology"], dict))
     extra = {}
@@ -141,15 +142,21 @@ def resource(root, name, *, package_root=None, inspect_cli=None):
         require(data["trace_provenance"]["source_mode"] == "synthetic_trace")
         count = request_count(data["requests"], "request_id")
         model = data["dense_execution"]["model_id"]
+        if name == pd_handoff.NAME:
+            require(pd_handoff.enabled(root, name))
+            extra.update(pd_profile=pd_handoff.profile(data, json.loads(topology)), report_modes=["full"])
         if name == "rank_recovery":
             extra["recovery_profile"] = recovery.profile(data, json.loads(topology))
         if name == "dense_timing":
             extra.update(hardware.inventory(root, topology, data))
+            if pd_handoff.enabled(root, "request_metrics_only"):
+                extra["report_modes"] = ["full", "request_metrics_only"]
         if name == "online_dense":
             validate_template(data)
             extra["online_scheduling"] = True
         if name == "stream_delivery":
-            require((root / "tools/validation/stream_delivery.py").is_file())
+            require((root / "scripts/client_stream.py").is_file()
+                    or (root / "tools/validation/stream_delivery.py").is_file())
             files["delivery.json"] = read(name + "/profile.json")
             profile = json.loads(files["delivery.json"])
             validate_profile(profile, data["requests"])

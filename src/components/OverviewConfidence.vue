@@ -185,6 +185,8 @@ function fieldHelp(field: ReturnType<typeof semanticField>) {
 }
 .validation-evidence-disclosure > summary {
   grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  /* The 17px chevron extends by up to 3.6px midway through its rotation. */
+  padding-inline-end: 4px;
   gap: clamp(12px, 2.5cqi, 36px);
   font-size: var(--text-sm);
   color: var(--ink-soft);

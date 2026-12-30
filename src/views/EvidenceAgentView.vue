@@ -99,6 +99,7 @@ watch(
             inputs,
             runId,
             runName: state.runName,
+            reportMode: state.history.runs.find((run) => run.run_id === runId)?.report_mode,
             artifactManifest: manifest,
             selectedRequestId: requestId,
           });

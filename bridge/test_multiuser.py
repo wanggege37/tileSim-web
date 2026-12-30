@@ -164,7 +164,14 @@ class PersonalAccountHttpTest(unittest.TestCase):
                        .serial_number(x509.random_serial_number()).public_key(public_key)
                        .not_valid_before(now - datetime.timedelta(minutes=1))
                        .not_valid_after(now + datetime.timedelta(hours=1))
-                       .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True))
+                       .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+                       .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False)
+                       .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
+                                      critical=False)
+                       .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                                                    key_encipherment=False, data_encipherment=False,
+                                                    key_agreement=False, key_cert_sign=ca, crl_sign=ca,
+                                                    encipher_only=None, decipher_only=None), critical=True))
             if not ca:
                 san = x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))])
                 builder = builder.add_extension(san, critical=False)
@@ -638,6 +645,80 @@ class PersonalAccountHttpTest(unittest.TestCase):
             self.assertEqual(self.request("/api/history/runs?source=direct", token=token)[1]["total"], 4)
             self.assertEqual(self.request("/api/runs", token=token)[1]["runs"], [])
 
+    @unittest.skipUnless(os.getenv("TILESIM_TEST_PD_HANDOFF") == "1", "Requires the physical PD candidate CLI")
+    def test_process_physical_handoff_and_compact_reports_survive_restart(self):
+        """Exercise the real process, DB, CLI and artifact index, including two distinct sessions."""
+        (self.static / "index.html").write_text('<meta name="tilesim-entry" content="personal">', encoding="utf8")
+        saved = []
+        cases = [
+            ("dense_pd_handoff", {"pd_handoff": {"layout_id": "tp2_to_tp2"}}, 4),
+            ("dense_pd_handoff", {"pd_handoff": {"layout_id": "tp2_to_tp2", "chunk_bytes": 4096}}, 16),
+            ("dense_pd_handoff", {"pd_handoff": {"layout_id": "tp1_to_tp1", "chunk_bytes": 6000}}, 6),
+            ("dense_timing", {"report_mode": "request_metrics_only"}, None),
+        ]
+        with self.running_bridge():
+            _, owner = self.register("pd-owner")
+            _, other = self.register("pd-observer")
+            self.assertEqual(self.request("/api/workload-resources")[0], 401)
+            status, catalog, _ = self.request("/api/workload-resources", token=owner)
+            self.assertEqual(status, 200, catalog)
+            items = {item["resource_id"]: item for item in catalog["items"]}
+            for name, options, count in cases:
+                data = dict(resource_id=name, sha256=items[name]["sha256"], **options)
+                status, preview, _ = self.request("/api/workload-intakes/preview", token=owner, method="POST", body=data)
+                self.assertEqual(status, 200, preview)
+                body = dict(scenario_id="s1_des_example", fidelity_policy="des", gpu_participation_mode="gpu_free",
+                            workload_intake={k: preview[k] for k in ("preview_id", "input_sha256")})
+                headers = {"Idempotency-Key": uuid.uuid4().hex}
+                status, error, _ = self.request("/api/runs", method="POST", token=other, body=body, headers=headers)
+                self.assertEqual((status, error["error"]["code"]), (409, "workload_preview_expired"))
+                status, created, _ = self.request("/api/runs", method="POST", token=owner, body=body, headers=headers)
+                self.assertEqual(status, 202, created)
+                key = created["run_id"]
+                saved.append((key, body, headers, options, count))
+                path = "/api/runs/" + key
+                for _ in range(200):
+                    status, info, _ = self.request(path, token=owner)
+                    self.assertEqual(status, 200)
+                    if info["status"] not in ("running", "preparing"):
+                        break
+                    time.sleep(0.1)
+                self.assertEqual(info["status"], "completed", info.get("error"))
+                self.assertEqual(self.request(path, token=other)[0], 404)
+                self.assertEqual(self.request("/api/runs", token=other)[1]["runs"], [])
+        with self.running_bridge():
+            self.assertEqual(len(self.request("/api/runs", token=owner)[1]["runs"]), len(saved))
+            for key, body, headers, options, count in saved:
+                status, replay, _ = self.request("/api/runs", method="POST", token=owner, body=body, headers=headers)
+                self.assertEqual((status, replay["run_id"], replay["idempotent_replay"]), (200, key, True))
+                path = "/api/runs/" + key
+                self.assertEqual(self.request("/api/history/runs/" + key + "/config", token=other)[0], 409)
+                for suffix in ("/artifacts", "/files/workload-evidence", "/files/input-runtime-trace"):
+                    self.assertEqual(self.request(path + suffix, token=other)[0], 404)
+                status, manifest, _ = self.request(path + "/artifacts", token=owner)
+                self.assertEqual(status, 200, manifest)
+                self.assertFalse(manifest["rejected_artifacts"])
+                hashes = {r["artifact_id"]: r["sha256"] for r in manifest["artifacts"]}
+                proof = self.request(path + "/files/workload-evidence", token=owner)[1]
+                self.assertEqual(proof["input_sha256"], body["workload_intake"]["input_sha256"])
+                self.assertEqual(proof["report_mode"], options.get("report_mode", "full"))
+                self.assertNotIn("preview_id", proof)
+                if count is None:
+                    self.assertEqual(set(hashes), {"workload-evidence", "input-runtime-trace", "input-topology",
+                                                   "run-result", "metrics", "validation", "runtime-events"})
+                    continue
+                handoff = proof["pd_handoff"]
+                for name, digest in handoff["hashes"].items():
+                    self.assertEqual(hashes[name], digest)
+                metrics = self.request(path + "/files/metrics", token=owner)[1]
+                summary = metrics["system_summary"]["pd_disaggregation"]
+                self.assertEqual((summary["handoff_record_count"], summary["handoff_ready_event_count"]), (count, 2))
+                self.assertEqual(sum(len(row["transfers"]) for row in handoff["requests"]), count)
+                for row in handoff["requests"]:
+                    self.assertLessEqual(row["ready_ps"], row["decode_start_ps"])
+                    self.assertEqual(row["ready_ps"], max(part["finish_ps"] for part in row["transfers"]))
+                    self.assertEqual(row["bytes"], sum(part["bytes"] for part in row["transfers"]))
+
     def test_process_restart_recovers_only_its_own_database(self):
         (self.static / "index.html").write_text('<meta name="tilesim-entry" content="personal">', encoding="utf8")
         with self.running_bridge():
@@ -663,7 +744,10 @@ class PersonalAccountHttpTest(unittest.TestCase):
             script = Path(__file__).resolve().parents[1] / "scripts" / "test-personal-browser.mjs"
             browser_env = {k: v for k, v in os.environ.items() if not k.startswith(("PG", "TILESIM_"))}
             recovery, _ = self.register("browser-recovery")
-            with subprocess.Popen(["node", str(script), str(port)], env=browser_env,
+            command = ["node", str(script), str(port)]
+            if os.getenv("TILESIM_TEST_PD_HANDOFF") == "1":
+                command.append("--physical-pd")
+            with subprocess.Popen(command, env=browser_env,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
                 timer = threading.Timer(85, child.kill)
                 timer.start()

@@ -53,7 +53,7 @@ const sameBasis = computed(() => {
     a &&
     b &&
     a.fidelity_policy === b.fidelity_policy &&
-    a.report_mode === b.report_mode &&
+    (a.report_mode ?? "full") === (b.report_mode ?? "full") &&
     a.time_basis === b.time_basis,
   );
 });
@@ -143,6 +143,15 @@ const requestIds = computed(() =>
       </p>
       <p v-for="(item, index) in selected" :key="item.id">
         {{ index ? "B" : "A" }} · {{ backendVersion(item.run).slice(0, 12) || t("版本未知") }} ·
+        <template v-if="item.run?.report_mode"
+          >{{ item.run.report_mode === "request_metrics_only" ? t("精简报告") : t("完整报告") }} ·
+        </template>
+        <template v-if="item.data.artifacts.metrics?.system_summary?.pd_disaggregation?.has_handoff_evidence">
+          {{ t("交接传输记录数") }}
+          {{ item.data.artifacts.metrics.system_summary.pd_disaggregation.handoff_record_count ?? "—" }} ·
+          {{ t("就绪事件数") }}
+          {{ item.data.artifacts.metrics.system_summary.pd_disaggregation.handoff_ready_event_count ?? "—" }} ·
+        </template>
         {{ item.run?.scenario_id || "—" }} · {{ item.run?.input_mode || "—" }} · {{ t("请求保真度") }}
         {{ item.run?.fidelity_policy || "—" }} · {{ t("请求数") }}
         {{ item.data.artifacts.metrics?.request_metrics?.length ?? "—" }}

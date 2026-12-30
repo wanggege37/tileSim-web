@@ -1,3 +1,4 @@
+import { nonCollectivePhase } from "../../../lib/phase-classification";
 import { reportLabel, subsystemLabel } from "../../../lib/subsystem-labels";
 import type { ExecutionStage, PhaseFabricContribution, ReportBundle, RunInputs } from "../../../contracts/report-model";
 import { isLosslessInteger, losslessIntegerToBigInt } from "../../../contracts/lossless-json";
@@ -318,7 +319,7 @@ export function buildLayerVisualizations(id: LayerId, bundle: ReportBundle, inpu
   }
 
   if (id === "S5") {
-    const grouped = [...groupBy(phases, (row) => row.collective_id)].map(
+    const grouped = [...groupBy(phases, (row) => (nonCollectivePhase(row) ? undefined : row.collective_id))].map(
       ([collectiveId, rows]) => [collectiveId, sumContribution(rows)] as const,
     );
     const rows = contributionRows(grouped, (index) =>

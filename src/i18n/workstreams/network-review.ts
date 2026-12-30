@@ -1,4 +1,48 @@
 export const networkReviewEnglishCatalog: Readonly<Record<string, string>> = {
+  "物理 PD 分离 · Dense": "Physical PD separation \u00b7 Dense",
+  复制并预检: "Copy for preflight",
+  完整重跑: "Rerun with full reports",
+  完整报告: "Full reports",
+  精简报告: "Request metrics only",
+  报告模式: "Report mode",
+  设备布局: "Device layout",
+  "KV 交接": "KV handoff",
+  交接方式: "Transfer mode",
+  整次传输: "Whole transfer",
+  分块传输: "Chunked transfer",
+  "每块上限（字节）": "Maximum bytes per chunk",
+  请输入范围内的整数字节数: "Enter a whole number of bytes within range",
+  "所有 Rank 的 KV 到齐后才继续解码。": "Decode resumes when all ranks have received their KV data.",
+  "历史配置已变化，请重新选择资源并预检。":
+    "The saved options have changed. Select a resource and run preflight again.",
+  "仅保留请求指标、运行事件与验证结果。回放和逐请求归因需完整重跑。":
+    "Includes request metrics, runtime events and validation. Rerun with full reports for replay and attribution.",
+  "请求归因工件超过 16 MB，当前页面无法展示执行片段。请下载原始工件查看。":
+    "The request attribution artifact exceeds 16 MB. Download the raw artifact to inspect its execution fragments.",
+  "物理 KV 交接": "Physical KV handoff",
+  "交接证据与工件清单不匹配。": "The handoff evidence does not match the artifact manifest.",
+  "首个 Token 由 Prefill 产生。后续 Decode 等待所有 Rank 到齐。":
+    "Prefill produces the first token. Decode waits for delivery to all ranks.",
+  交接传输记录数: "Handoff transfer records",
+  就绪事件数: "Ready events",
+  请求交接等待: "Request handoff wait",
+  交接就绪: "Handoff ready",
+  后续解码开始: "Decode starts",
+  就绪事件: "Ready event",
+  最后到达: "Last arrival",
+  到达至就绪最长请求: "Longest arrival-to-ready request",
+  "到达至交接就绪（请求累计）": "Arrival to handoff ready (sum over requests)",
+  "设备来自运行输入的参与者与 PD 布局，仅表示仿真拓扑归属。":
+    "Devices reflect the simulated participants and PD layout in the run input.",
+  "该版本的交接汇总未覆盖这些传输，请查看回放。":
+    "This version omitted transfers from the handoff summary. See replay.",
+  "请增大分块上限或改用整次传输。": "Increase the chunk size or transfer whole pages.",
+  "请重新选择匹配的 Prefill 和 Decode 设备组。": "Select matching Prefill and Decode device groups.",
+  "精简报告省略设备归因，设备等待的原始零值不能用于判断瓶颈。":
+    "Compact reports omit device attribution. A raw zero for device wait cannot establish a bottleneck.",
+  精简模式省略: "Omitted in compact mode",
+  "模拟已完成，精简报告已载入。": "Simulation completed and the compact report was loaded.",
+  "已载入该次运行的精简报告。": "Loaded the compact report for this run.",
   已登记工作负载: "Registered workload",
   工作负载文件: "Workload file",
   按配置生成请求: "Generated requests",

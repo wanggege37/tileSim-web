@@ -65,12 +65,20 @@ export async function runSummary(runId, { getRun, getManifest, readArtifact }) {
     status: run.status,
     failure_code: run.failure_code,
     fidelity_policy: run.fidelity_policy,
+    ...(run.report_mode ? { report_mode: run.report_mode } : {}),
     created_at: run.created_at,
   };
   if (run.status !== "completed") return { ...metadata, report: null };
 
   const manifest = await getManifest(runId);
   const { data, evidence } = await readEvidence(runId, manifest, (entry) => readArtifact(runId, entry));
+  if (run.report_mode === "request_metrics_only") {
+    for (const id of ["runtime-summary", "tail-cause-chain"]) {
+      if (evidence[id]?.state === "missing")
+        evidence[id] = { state: "expected_absence", reason: "request_metrics_only" };
+    }
+  }
+  const pd = data.metrics?.system_summary?.pd_disaggregation;
   const result = data["run-result"];
   const tail = data["tail-cause-chain"];
   const profile = result?.resolved_fidelity_profile;
@@ -94,6 +102,18 @@ export async function runSummary(runId, { getRun, getManifest, readArtifact }) {
       allowed_claim_scope: provenance?.allowed_claim_scope,
       end_to_end_latency_us: result?.summary?.end_to_end_latency_us,
       fabric_record_count: result?.summary?.fabric_record_count,
+      ...(pd?.has_handoff_evidence
+        ? {
+            pd_disaggregation: {
+              source: "metrics:/system_summary/pd_disaggregation",
+              handoff_record_count: pd.handoff_record_count,
+              handoff_ready_event_count: pd.handoff_ready_event_count,
+              decode_wait_for_handoff_ps: pd.decode_wait_for_handoff_ps,
+              dominant_handoff_request_id: pd.dominant_handoff_request_id,
+              dominant_runtime_handoff_request_id: pd.dominant_runtime_handoff_request_id,
+            },
+          }
+        : {}),
       complete_events: data["runtime-summary"]?.complete_events,
       throughput_requests_per_second: data.metrics?.summary?.throughput_requests_per_second,
       tail_request: tail?.explained_entity,

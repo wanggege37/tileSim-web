@@ -63,12 +63,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function evidenceAgentBackendIdentity(identity: HealthResponse | null): string {
-  if (!identity) return "";
-  return [identity.source_revision, identity.build_revision, identity.source_state_digest, identity.build_state_digest]
-    .filter((value): value is string => typeof value === "string" && value.length > 0)
-    .join("|");
-}
+export { evidenceAgentBackendIdentity } from "../../lib/run-version";
 
 function requiredIdentity(identity: HealthResponse, field: keyof HealthResponse): string {
   const value = identity[field];

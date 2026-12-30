@@ -34,6 +34,7 @@ import { useI18n } from "../i18n";
 import { StepReplacementPanel } from "../features/kernel-authoring";
 import { fetchSharedConfig } from "../features/run-history";
 import { runFailure } from "../lib/run-failure";
+import { takeWorkloadOptions } from "../lib/workload-draft";
 import { createRandomUUID } from "../lib/random-uuid";
 
 const props = defineProps({
@@ -185,7 +186,8 @@ const tracePackageQueryContext = computed(() => {
     manifest,
   };
 });
-const workloadMode = ref(false);
+const workloadDraft = copyId ? undefined : takeWorkloadOptions();
+const workloadMode = ref(Boolean(workloadDraft));
 const workloadPreview = ref(null);
 const workloadAvailable = computed(
   () =>
@@ -639,6 +641,7 @@ async function submit() {
     const preview = requestPreview.value;
     if (!preview.request) throw preview.error || new ExperimentRequestError(t("请求不可提交。"), "");
     const payload = preview.request;
+    const compactReport = !!payload.workload_intake && workloadPreview.value?.report_mode === "request_metrics_only";
     const payloadText = JSON.stringify(payload);
     let created;
     if (pendingSubmission.payloadText === payloadText && pendingSubmission.runId) {
@@ -701,7 +704,7 @@ async function submit() {
     });
     clearPendingSubmission();
     await loadHistory({ quiet: true, refresh: true });
-    notify(t("模拟已完成，完整报告已载入。"), "positive");
+    notify(t(compactReport ? "模拟已完成，精简报告已载入。" : "模拟已完成，完整报告已载入。"), "positive");
     setView("overview");
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
@@ -889,6 +892,7 @@ async function loadBundle(event) {
           <WorkloadInputPanel
             v-if="workloadMode && workloadAvailable"
             v-model="workloadPreview"
+            :draft="workloadDraft"
             :backend="backendRevision"
             :revision="state.bridge.manifest?.schema_set_revision || ''"
             :locked="submitting"

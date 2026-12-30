@@ -9,10 +9,20 @@ import { generatedBridgeClient } from "../../lib/api/client";
 import { useI18n } from "../../i18n";
 import type { WorkloadPreview } from "../../contracts/generated/bridge-contracts";
 
-const props = defineProps<{ backend: string; revision: string; locked: boolean }>();
+const props = defineProps<{
+  backend: string;
+  revision: string;
+  locked: boolean;
+  draft?: Pick<WorkloadPreview["resource"], "resource_id" | "sha256"> &
+    Pick<WorkloadPreview, "pd_handoff" | "report_mode">;
+}>();
 const preview = defineModel<WorkloadPreview | null>({ required: true });
 const { t } = useI18n();
-const selected = ref("");
+const selected = ref(props.draft?.resource_id ?? "");
+const layout = ref("");
+const split = ref(false);
+const chunk = ref<number | string>(4096);
+const compact = ref(false);
 type Policy = NonNullable<WorkloadPreview["online_policy"]>;
 const policy = ref<Policy>({
   scheduler: "native",
@@ -36,7 +46,20 @@ const catalog = useQuery(
   queryClient,
 );
 const items = computed(() => catalog.data.value?.items ?? []);
-const item = computed(() => items.value.find((x) => x.resource_id === selected.value) ?? items.value[0]);
+const item = computed(
+  () => items.value.find((x) => x.resource_id === selected.value) ?? (selected.value ? undefined : items.value[0]),
+);
+const profile = computed(() => item.value?.pd_profile);
+const devices = computed(() => profile.value?.layouts.find((x) => x.layout_id === layout.value));
+const invalidChunk = computed(
+  () =>
+    !!profile.value &&
+    split.value &&
+    (typeof chunk.value !== "number" ||
+      !Number.isSafeInteger(chunk.value) ||
+      chunk.value < profile.value.min_chunk_bytes ||
+      chunk.value > profile.value.max_chunk_bytes),
+);
 let generation = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 function reset() {
@@ -55,16 +78,52 @@ watch(
   },
   { deep: true, flush: "sync" },
 );
+watch(
+  [layout, split, chunk, compact],
+  () => {
+    if (compact.value) hardware.value = undefined;
+    reset();
+  },
+  { flush: "sync" },
+);
 watch(recovery, reset, { deep: true, flush: "sync" });
 watch(hardware, reset, { deep: true, flush: "sync" });
 watch(
   [() => item.value?.resource_id, () => item.value?.catalog_sha256, () => item.value?.sha256],
   () => {
+    layout.value = profile.value?.default_layout_id ?? "";
+    split.value = compact.value = false;
+    chunk.value = profile.value?.allowed_chunk_bytes[0] ?? 4096;
     recovery.value = undefined;
     hardware.value = undefined;
     reset();
   },
-  { flush: "sync" },
+  { flush: "sync", immediate: true },
+);
+let restored = false;
+watch(
+  items,
+  (rows) => {
+    if (!props.draft || restored || !rows.length) return;
+    restored = true;
+    const { sha256, pd_handoff: pd, report_mode: mode } = props.draft;
+    if (
+      !item.value ||
+      item.value.sha256 !== sha256 ||
+      (pd && !profile.value?.layouts.some((x) => x.layout_id === pd.layout_id)) ||
+      (mode && !item.value.report_modes?.includes(mode))
+    ) {
+      problem.value = t("历史配置已变化，请重新选择资源并预检。");
+      return;
+    }
+    if (pd) {
+      layout.value = pd.layout_id;
+      split.value = pd.chunk_bytes !== undefined;
+      chunk.value = pd.chunk_bytes ?? 4096;
+    }
+    compact.value = mode === "request_metrics_only";
+  },
+  { immediate: true },
 );
 type RecoveryProfile = WorkloadPreview["resource"]["recovery_profile"];
 function matchesProfile(expected: RecoveryProfile, received: RecoveryProfile) {
@@ -76,7 +135,11 @@ function matchesProfile(expected: RecoveryProfile, received: RecoveryProfile) {
 async function check() {
   reset();
   const resource = item.value;
-  if (!resource) return;
+  if (!resource || invalidChunk.value || (resource.pd_profile && !devices.value)) return;
+  const pd = resource.pd_profile
+    ? { layout_id: layout.value, ...(split.value ? { chunk_bytes: Number(chunk.value) } : {}) }
+    : undefined;
+  const reportMode = resource.report_modes ? (compact.value ? "request_metrics_only" : "full") : undefined;
   const current = generation;
   pending.value = true;
   try {
@@ -84,6 +147,8 @@ async function check() {
     const device = resource.hardware_catalog?.length ? hardware.value : undefined;
     const plan = resource.recovery_profile && recovery.value ? { ...recovery.value } : undefined;
     const result = await generatedBridgeClient.previewWorkload({
+      ...(pd ? { pd_handoff: pd } : {}),
+      ...(reportMode ? { report_mode: reportMode } : {}),
       ...(plan ? { recovery: plan } : {}),
       ...(device ? { hardware: device } : {}),
       ...(submitted ? { online_policy: submitted } : {}),
@@ -97,6 +162,12 @@ async function check() {
       result.resource.resource_id !== resource.resource_id ||
       result.resource.sha256 !== resource.sha256 ||
       result.resource.kind !== resource.kind ||
+      result.report_mode !== reportMode ||
+      (result.pd_handoff !== undefined) !== (pd !== undefined) ||
+      result.pd_handoff?.layout_id !== pd?.layout_id ||
+      result.pd_handoff?.chunk_bytes !== pd?.chunk_bytes ||
+      JSON.stringify(resource.pd_profile) !== JSON.stringify(result.resource.pd_profile) ||
+      JSON.stringify(resource.report_modes) !== JSON.stringify(result.resource.report_modes) ||
       result.resource.catalog_sha256 !== resource.catalog_sha256 ||
       result.recovery?.request_id !== plan?.request_id ||
       result.recovery?.mode !== plan?.mode ||
@@ -116,6 +187,7 @@ async function check() {
       !/^[0-9a-f]{32}$/.test(result.preview_id) ||
       !/^[a-f0-9]{64}$/.test(result.input_sha256) ||
       !Number.isFinite(ttl) ||
+      ttl > 610000 ||
       ttl <= 0
     )
       throw new Error();
@@ -141,6 +213,8 @@ watch(
     () => item.value?.sha256,
     () => item.value?.online_scheduling,
     () => item.value?.recovery_profile,
+    () => item.value?.pd_profile,
+    () => item.value?.report_modes,
   ],
   reset,
   {
@@ -161,13 +235,15 @@ onBeforeUnmount(reset);
       >
         <option v-for="row in items" :key="row.resource_id" :value="row.resource_id">
           {{
-            row.recovery_profile
-              ? t("中断与热备 · Dense TP2")
-              : row.online_scheduling
-                ? t("在线调度 · Dense")
-                : row.delivery_profile
-                  ? t("流式交付 · Dense")
-                  : row.label
+            row.pd_profile
+              ? t("物理 PD 分离 · Dense")
+              : row.recovery_profile
+                ? t("中断与热备 · Dense TP2")
+                : row.online_scheduling
+                  ? t("在线调度 · Dense")
+                  : row.delivery_profile
+                    ? t("流式交付 · Dense")
+                    : row.label
           }}
         </option>
       </select>
@@ -175,6 +251,54 @@ onBeforeUnmount(reset);
     <span v-if="catalog.isPending.value">{{ t("正在读取资源…") }}</span>
     <span v-else-if="!item">{{ t("暂无可用的工作负载。") }}</span>
     <span v-else>{{ item.model_id }} · {{ item.request_count }} {{ t("个请求") }} · {{ item.bytes }} B</span>
+    <fieldset v-if="profile" class="online-policy" :disabled="locked">
+      <legend>{{ t("KV 交接") }}</legend>
+      <label
+        >{{ t("设备布局") }}
+        <select v-model="layout">
+          <option v-for="group in profile.layouts" :key="group.layout_id" :value="group.layout_id">
+            TP {{ group.prefill_devices.length }} → TP {{ group.decode_devices.length }}
+          </option>
+        </select>
+      </label>
+      <label
+        >{{ t("交接方式") }}
+        <select v-model="split">
+          <option :value="false">{{ t("整次传输") }}</option>
+          <option :value="true">{{ t("分块传输") }}</option>
+        </select>
+      </label>
+      <label v-if="split"
+        >{{ t("每块上限（字节）") }}
+        <input
+          v-model.number="chunk"
+          type="number"
+          step="1"
+          :min="profile.min_chunk_bytes"
+          :max="profile.max_chunk_bytes"
+          :aria-invalid="invalidChunk"
+          list="pd-sizes"
+        />
+        <datalist id="pd-sizes">
+          <option v-for="size in profile.allowed_chunk_bytes" :key="size" :value="size" />
+        </datalist>
+      </label>
+      <p v-if="invalidChunk" role="alert">
+        {{ t("请输入范围内的整数字节数") }} · {{ profile.min_chunk_bytes }} – {{ profile.max_chunk_bytes }}
+      </p>
+      <p v-if="devices">
+        Prefill {{ devices.prefill_devices.join(", ") }} → Decode {{ devices.decode_devices.join(", ") }} ·
+        {{ t("所有 Rank 的 KV 到齐后才继续解码。") }}
+      </p>
+    </fieldset>
+    <label v-if="item?.report_modes?.includes('request_metrics_only')"
+      >{{ t("报告模式") }}
+      <select v-model="compact" :disabled="locked">
+        <option :value="false">{{ t("完整报告") }}</option>
+        <option :value="true">{{ t("精简报告") }}</option>
+      </select>
+    </label>
+    <p v-if="compact">{{ t("仅保留请求指标、运行事件与验证结果。回放和逐请求归因需完整重跑。") }}</p>
     <RecoveryPlanForm
       v-if="item?.recovery_profile"
       v-model="recovery"
@@ -182,7 +306,7 @@ onBeforeUnmount(reset);
       :locked="locked"
     />
     <DenseHardwareForm
-      v-if="item?.hardware_catalog?.length"
+      v-if="!compact && item?.hardware_catalog?.length"
       v-model="hardware"
       :resource="item"
       :locked="locked"
@@ -232,12 +356,22 @@ onBeforeUnmount(reset);
         {{ t("先为解码保留预算，再用剩余额度分块预填充。实际混批取决于请求进度和 KV 容量。") }}
       </p>
     </fieldset>
-    <button type="button" class="button button--secondary" :disabled="locked || pending || !item" @click="check">
+    <button
+      type="button"
+      class="button button--secondary"
+      :disabled="locked || pending || !item || invalidChunk"
+      @click="check"
+    >
       {{ t("检查运行输入") }}
     </button>
     <p v-if="item"><WorkloadSource :resource="item" /> · {{ t("合成示例，仅供探索。运行使用 DES。") }}</p>
     <p v-if="preview" role="status">
-      {{ t("预检通过") }} · SHA-256 <code :title="preview.input_sha256">{{ preview.input_sha256.slice(0, 16) }}</code>
+      {{ t("预检通过") }}
+      <template v-if="preview.pd_handoff">
+        · {{ preview.pd_handoff.layout_id }} ·
+        {{ preview.pd_handoff.chunk_bytes ? preview.pd_handoff.chunk_bytes + " B" : t("整次传输") }}</template
+      >
+      · SHA-256 <code :title="preview.input_sha256">{{ preview.input_sha256.slice(0, 16) }}</code>
     </p>
     <p v-if="problem" role="alert" class="field-error">{{ problem }}</p>
     <button
@@ -267,6 +401,7 @@ onBeforeUnmount(reset);
   margin: 0;
   overflow-wrap: anywhere;
 }
+.workload-input input[type="number"],
 .workload-input select {
   min-width: 180px;
   padding: 8px;

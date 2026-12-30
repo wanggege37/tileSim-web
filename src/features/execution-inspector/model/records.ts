@@ -1,3 +1,4 @@
+import { nonCollectivePhase } from "../../../lib/phase-classification";
 import type {
   MetricsReport,
   PhaseFabricContribution,
@@ -42,22 +43,24 @@ export function deviceRecords(rows: PhaseFabricContribution[]): ExecutionRecord[
 }
 
 export function collectiveRecords(rows: PhaseFabricContribution[]): ExecutionRecord[] {
-  return [...groupBy(rows, (row) => row.collective_id)].map(([id, grouped]) => ({
-    id,
-    title: grouped[0].transfer_kind || "collective",
-    subtitle: grouped[0].request_id,
-    status: grouped.every((row) => row.resource_convergence_status === "complete") ? "complete" : "partial",
-    sourcePath: phaseRecordSource(rows, grouped[0], "collective_id") || undefined,
-    facts: [
-      fact("Fabric phase 记录", grouped.length),
-      fact("涉及域", list(grouped, "domain_id")),
-      fact("总运行时间", sum(grouped, "runtime_us"), "µs"),
-      fact("总排队延迟", sum(grouped, "queue_delay_us"), "µs"),
-      fact("总拥塞延迟", sum(grouped, "congestion_delay_us"), "µs"),
-      fact("Memory events", new Set(grouped.map((row) => row.memory_event_id).filter(Boolean)).size),
-      fact("Device tasks", new Set(grouped.map((row) => row.device_task_id).filter(Boolean)).size),
-    ],
-  }));
+  return [...groupBy(rows, (row) => (nonCollectivePhase(row) ? undefined : row.collective_id))].map(
+    ([id, grouped]) => ({
+      id,
+      title: grouped[0].transfer_kind || "collective",
+      subtitle: grouped[0].request_id,
+      status: grouped.every((row) => row.resource_convergence_status === "complete") ? "complete" : "partial",
+      sourcePath: phaseRecordSource(rows, grouped[0], "collective_id") || undefined,
+      facts: [
+        fact("Fabric phase 记录", grouped.length),
+        fact("涉及域", list(grouped, "domain_id")),
+        fact("总运行时间", sum(grouped, "runtime_us"), "µs"),
+        fact("总排队延迟", sum(grouped, "queue_delay_us"), "µs"),
+        fact("总拥塞延迟", sum(grouped, "congestion_delay_us"), "µs"),
+        fact("Memory events", new Set(grouped.map((row) => row.memory_event_id).filter(Boolean)).size),
+        fact("Device tasks", new Set(grouped.map((row) => row.device_task_id).filter(Boolean)).size),
+      ],
+    }),
+  );
 }
 
 export function runtimeRecords(

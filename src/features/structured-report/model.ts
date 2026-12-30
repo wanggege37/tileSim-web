@@ -33,6 +33,7 @@ export interface StructuredReportContext {
   inputs: RunInputs;
   runId: string | null;
   backendRevision?: string;
+  reportMode?: "full" | "request_metrics_only";
   runName: string;
   artifactManifest: ArtifactManifestResponse | null;
   selectedRequestId: string | null;
@@ -406,6 +407,12 @@ export function buildStructuredPerformanceReport(context: StructuredReportContex
     },
     run_overview: {
       reported_summary: [
+        ...(context.reportMode === "request_metrics_only"
+          ? [
+              reportValue("报告模式", t("精简报告")),
+              reportValue("设备等待", t("精简报告省略设备归因，设备等待的原始零值不能用于判断瓶颈。")),
+            ]
+          : []),
         reportValue("端到端延迟", runSummary?.end_to_end_latency_us, "µs"),
         reportValue("Runtime events", runSummary?.runtime_event_count),
         reportValue("Fabric records", runSummary?.fabric_record_count),
@@ -414,6 +421,18 @@ export function buildStructuredPerformanceReport(context: StructuredReportContex
         reportValue("拒绝请求", summary?.rejected_request_count),
         reportValue("吞吐", summary?.throughput_requests_per_second, "req/s"),
         reportValue("验证完整度", validation?.completeness, "%ratio"),
+        ...(metrics?.system_summary?.pd_disaggregation?.has_handoff_evidence
+          ? [
+              reportValue("交接传输记录数", metrics.system_summary.pd_disaggregation.handoff_record_count),
+              reportValue("就绪事件数", metrics.system_summary.pd_disaggregation.handoff_ready_event_count),
+              reportValue(
+                "到达至交接就绪（请求累计）",
+                metrics.system_summary.pd_disaggregation.decode_wait_for_handoff_ps,
+                "ps",
+              ),
+              reportValue("主导请求", metrics.system_summary.pd_disaggregation.dominant_handoff_request_id),
+            ]
+          : []),
       ],
       reported_bottleneck: bundle.run?.bottleneck_report || null,
       observation_window: metrics?.observation_window || null,

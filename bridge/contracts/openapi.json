@@ -4314,6 +4314,71 @@
                       "type": "integer"
                     }
                   }
+                },
+                "pd_profile": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "layouts",
+                    "default_layout_id",
+                    "default_transfer",
+                    "allowed_chunk_bytes",
+                    "min_chunk_bytes",
+                    "max_chunk_bytes"
+                  ],
+                  "properties": {
+                    "layouts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["layout_id", "prefill_devices", "decode_devices"],
+                        "properties": {
+                          "layout_id": {
+                            "type": "string"
+                          },
+                          "prefill_devices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "decode_devices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "default_layout_id": {
+                      "type": "string"
+                    },
+                    "default_transfer": {
+                      "type": "string",
+                      "enum": ["whole"]
+                    },
+                    "allowed_chunk_bytes": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "min_chunk_bytes": {
+                      "type": "integer"
+                    },
+                    "max_chunk_bytes": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "report_modes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": ["full", "request_metrics_only"]
+                  }
                 }
               }
             }
@@ -4412,6 +4477,25 @@
                 "type": "string"
               }
             }
+          },
+          "pd_handoff": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["layout_id"],
+            "properties": {
+              "layout_id": {
+                "type": "string"
+              },
+              "chunk_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          },
+          "report_mode": {
+            "type": "string",
+            "enum": ["full", "request_metrics_only"]
           }
         }
       },
@@ -4604,6 +4688,71 @@
                     "type": "integer"
                   }
                 }
+              },
+              "pd_profile": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "layouts",
+                  "default_layout_id",
+                  "default_transfer",
+                  "allowed_chunk_bytes",
+                  "min_chunk_bytes",
+                  "max_chunk_bytes"
+                ],
+                "properties": {
+                  "layouts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["layout_id", "prefill_devices", "decode_devices"],
+                      "properties": {
+                        "layout_id": {
+                          "type": "string"
+                        },
+                        "prefill_devices": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "decode_devices": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "default_layout_id": {
+                    "type": "string"
+                  },
+                  "default_transfer": {
+                    "type": "string",
+                    "enum": ["whole"]
+                  },
+                  "allowed_chunk_bytes": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "min_chunk_bytes": {
+                    "type": "integer"
+                  },
+                  "max_chunk_bytes": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "report_modes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["full", "request_metrics_only"]
+                }
               }
             }
           },
@@ -4651,6 +4800,25 @@
                 "type": "string"
               }
             }
+          },
+          "pd_handoff": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["layout_id"],
+            "properties": {
+              "layout_id": {
+                "type": "string"
+              },
+              "chunk_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          },
+          "report_mode": {
+            "type": "string",
+            "enum": ["full", "request_metrics_only"]
           }
         }
       },

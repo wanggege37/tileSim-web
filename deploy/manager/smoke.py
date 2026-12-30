@@ -13,10 +13,12 @@ import server
 from services import direct_simulation, workloads
 from contracts.schema_set import compute_schema_set_revision
 
-def exercise(item, identity):
+def exercise(item, identity, options=None):
     name = item["resource_id"]
     data = dict(resource_id=name, sha256=item["sha256"])
-    if name == "rank_recovery":
+    if options is not None:
+        data.update(options)
+    elif name == "rank_recovery":
         data["recovery"] = dict(request_id="q1", mode="retry", failed_device="gpu1", after_output_tokens=2)
     elif name == "dense_timing":
         data["hardware"] = dict(devices=["nvidia-a100-pcie-80gb", "nvidia-h100-sxm-80gb"],
@@ -37,6 +39,17 @@ def exercise(item, identity):
         reports = wd / "reports"
         reports.mkdir()
         workloads.publish(wd, run_id, reports, cli, snapshot, server.report_paths_for(reports))
+        evidence = json.loads((reports / "workload-evidence.json").read_bytes())
+        if "pd_handoff" in data:
+            rows = evidence["pd_handoff"]["requests"]
+            multi = data["pd_handoff"]["layout_id"] == "tp2_to_tp2"
+            limit = data["pd_handoff"].get("chunk_bytes", 16384)
+            expected = (2 if multi else 1) * ((16384 + limit - 1) // limit)
+            assert len(rows) == 2 and all(len(x["transfers"]) == expected and
+                x["bytes"] == (32768 if multi else 16384) for x in rows)
+        if data.get("report_mode") == "request_metrics_only":
+            assert evidence["report_mode"] == "request_metrics_only"
+            assert not (reports / "execution-replay.json").exists()
 
 
 def web_checks():
@@ -46,21 +59,36 @@ def web_checks():
     items = {row["resource_id"]: row for row in workloads.catalog(server.TILESIM_ROOT, server.TRACE_PACKAGE_ROOT)}
     results = {}
     identity = server.backend_identity()
-    for name in sorted(set(RESOURCES) | set(EXAMPLES)):
+    path = server.TILESIM_ROOT / "deploy/web-contract.json"
+    declared = json.loads(path.read_bytes()).get("capabilities", {}) if path.is_file() else {}
+    names = set(RESOURCES) | set(EXAMPLES)
+    if "dense_pd_handoff" not in declared:
+        names.discard("dense_pd_handoff")
+    for name in sorted(names):
         if name not in items:
             status = "missing_or_invalid"
         elif not features["workload_intake"]:
             status = "disabled"
         else:
             try:
-                exercise(items[name], identity)
+                if name == "dense_pd_handoff":
+                    for layout in ("tp2_to_tp2", "tp1_to_tp1"):
+                        for size in (None, 4096, 6000, 65536, 1024):
+                            pd = dict(layout_id=layout)
+                            if size:
+                                pd["chunk_bytes"] = size
+                            exercise(items[name], identity, dict(pd_handoff=pd))
+                else:
+                    exercise(items[name], identity)
+                if name == "dense_timing" and "request_metrics_only" in declared:
+                    exercise(items[name], identity, dict(report_mode="request_metrics_only"))
                 status = "passed"
             except Exception as exc:
                 status = "failed"
                 print("::workload-error", name, type(exc).__name__, flush=True)
         results[name] = status
         print("::workload", name, status, flush=True)
-    return dict(features=features, workloads=results)
+    return dict(features=features, workloads=results, declared=declared)
 
 
 def test():

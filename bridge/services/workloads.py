@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from services import hardware, recovery
+from services import hardware, pd_handoff, recovery
 from services.client_delivery import project_delivery
 from services.online_policy import apply_policy, audit_schedule, validate_policy
 from services.workload_resources import RESOURCES, catalog, encode, resource, sha, write_snapshot
@@ -31,6 +31,10 @@ def available(root, cli, backend):
         return False
     try:
         script = (root / "scripts/run_workload.py").read_text()
+        for module in ("client_stream", "cpu_process"):
+            if ("import " + module in script or "from " + module in script) and not (
+                    root / "scripts" / (module + ".py")).is_file():
+                return False
         return ("--web-reports" in script and "execution_evidence(" in script
                 and ((root / ".git").exists() or (root.parent / "verified-backend.json").is_file())
                 and (root / "scripts/execution_evidence.py").is_file())
@@ -38,12 +42,12 @@ def available(root, cli, backend):
         return False
 
 
-def fingerprint(item, topology, backend, revision, policy, device, plan=None):
-    return sha(encode([item, sha(topology), backend, revision, policy, device, plan]))
+def fingerprint(item, topology, backend, revision, policy, device, plan=None, pd=None, mode="full"):
+    return sha(encode([item, sha(topology), backend, revision, policy, device, plan, pd, mode]))
 
 
 def preview(root, owner, backend, revision, body, *, cli, package_root):
-    if not isinstance(body, dict) or set(body) - {"online_policy", "hardware", "recovery"} != {"resource_id", "sha256"}:
+    if not isinstance(body, dict) or set(body) - {"online_policy", "hardware", "recovery", "pd_handoff", "report_mode"} != {"resource_id", "sha256"}:
         raise ValueError("Choose a registered workload.")
     item, _, topology = resource(root, body["resource_id"], package_root=package_root, inspect_cli=cli)
     if body["sha256"] != item["sha256"]:
@@ -53,7 +57,11 @@ def preview(root, owner, backend, revision, body, *, cli, package_root):
     policy = validate_policy(body["online_policy"]) if "online_policy" in body else None
     device = hardware.validate(item, body["hardware"]) if "hardware" in body else None
     plan = recovery.validate(item, body["recovery"]) if "recovery" in body else None
-    digest = fingerprint(item, topology, backend, revision, policy, device, plan)
+    pd = pd_handoff.validate(item, body)
+    mode = body.get("report_mode", "full")
+    if mode not in item.get("report_modes", ["full"]) or (mode != "full" and device):
+        raise pd_handoff.InvalidOption("/report_mode")
+    digest = fingerprint(item, topology, backend, revision, policy, device, plan, pd, mode)
     token = secrets.token_hex(16)
     now = int(time.time())
     expires = now + 600
@@ -62,9 +70,11 @@ def preview(root, owner, backend, revision, body, *, cli, package_root):
             del PREVIEWS[old]
         if len(PREVIEWS) >= 2048:
             del PREVIEWS[next(iter(PREVIEWS))]
-        PREVIEWS[token] = expires, owner, digest, item["resource_id"], policy, device, plan
+        PREVIEWS[token] = expires, owner, digest, item["resource_id"], policy, device, plan, pd, mode
     return dict(preview_id=token, input_sha256=digest, expires_at=expires,
                 schema_set_revision=revision, resource=item,
+                **({"pd_handoff": dict(pd)} if pd else {}),
+                **({"report_mode": mode} if "report_modes" in item else {}),
                 **({"recovery": dict(plan)} if plan else {}),
                 **({"hardware": hardware.validate(item, device)} if device else {}),
                 **({"online_policy": dict(policy)} if policy else {}))
@@ -76,6 +86,7 @@ def resolve(root, owner, backend, revision, request, *, package_root):
             or not isinstance(key["preview_id"], str)
             or request.get("scenario_id") != "s1_des_example"
             or request.get("fidelity_policy", "des") != "des"
+            or request.get("gpu_participation_mode", "gpu_free") != "gpu_free"
             or set(request) - {"scenario_id", "run_name", "fidelity_policy", "gpu_participation_mode", "workload_intake"}):
         raise ValueError("Workload intake cannot be combined with other input modes.")
     with LOCK:
@@ -86,9 +97,11 @@ def resolve(root, owner, backend, revision, request, *, package_root):
         item, files, topology = resource(root, row[3], package_root=package_root)
     except (OSError, TypeError, ValueError, KeyError) as error:
         raise StalePreview("Refresh the workload preview.") from error
-    policy, device, plan = row[4:]
-    if row[2] != fingerprint(item, topology, backend, revision, policy, device, plan):
+    policy, device, plan, pd, mode = row[4:]
+    if row[2] != fingerprint(item, topology, backend, revision, policy, device, plan, pd, mode):
         raise StalePreview("Refresh the workload preview.")
+    if pd:
+        files["workload.json"] = encode(pd_handoff.apply(json.loads(files["workload.json"]), pd))
     if policy:
         files["workload.json"] = encode(apply_policy(files["workload.json"], policy))
     if device:
@@ -98,7 +111,7 @@ def resolve(root, owner, backend, revision, request, *, package_root):
         doc["runtime_interruptions"] = [recovery.interruption(item["recovery_profile"], plan)]
         files["workload.json"] = encode(doc)
     return dict(item=item, files=files, topology=topology, input_sha256=row[2], online_policy=policy, hardware=device,
-                recovery=plan,
+                recovery=plan, pd_handoff=pd, report_mode=mode,
                 source_head=backend["backend_revision"])
 
 
@@ -121,9 +134,12 @@ def prepare(directory, run_id, root, cli, snapshot):
         document["hardware"] = hardware.config(snapshot["hardware"])
     if "delivery_profile" in item:
         document["client_delivery_profile"] = json.loads(snapshot["files"]["delivery.json"])
+    compact = snapshot.get("report_mode") == "request_metrics_only"
+    if compact:
+        document["request_metrics_only"] = True
     config = directory / "config.json"
     config.write_bytes(encode(document))
-    return [sys.executable, "-B", str(root / "scripts/run_workload.py"), "--web-reports",
+    return [sys.executable, "-B", str(root / "scripts/run_workload.py"), *([] if compact else ["--web-reports"]),
             "--cli", str(cli), "--config", str(config), "--out", str(directory / "result")]
 
 
@@ -185,6 +201,14 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
                     resolution=[{k: row[k] for k in ("subsystem", "requested_fidelity", "actual_fidelity")}
                                 for row in execution["resolution"]])
     evidence["execution"]["device_completions"] = execution.get("cost_coverage", {}).get("device_completions")
+    if snapshot.get("report_mode"):
+        evidence["report_mode"] = snapshot["report_mode"]
+    if snapshot.get("pd_handoff"):
+        try:
+            evidence["pd_handoff"] = pd_handoff.project(read, trace, json.loads(inputs["workload.json"]),
+                                                         snapshot["pd_handoff"], run_id)
+        except (KeyError, TypeError, ValueError, OSError, AttributeError) as error:
+            raise EvidenceMismatch("Physical PD transfer, ready or decode evidence mismatch.") from error
     if kind == "empirical":
         sampling = json.loads(read("empirical_sampling.json"))
         doc = json.loads(inputs["workload.json"])
@@ -249,7 +273,12 @@ def publish(directory, run_id, run_dir, cli, snapshot, paths):
              "runtime_summary": "runtime-summary.json", "runtime_requests": "runtime-requests.json",
              "runtime_analysis": "runtime-analysis.json", "tail": "tail-cause-chain.json",
              "execution_envelope": "execution-envelope.json"}
-    if "dense_execution" in trace:
+    if snapshot.get("report_mode") == "request_metrics_only":
+        if (item["resource_id"] != "dense_timing" or report["resource_evidence"] != "request_metrics_only"
+                or not json.loads((directory / "config.json").read_bytes()).get("request_metrics_only")):
+            raise EvidenceMismatch("Unexpected compact report receipt.")
+        files = {k: files[k] for k in ("metrics", "validation", "runtime_events")}
+    elif "dense_execution" in trace:
         if report["resource_evidence"] != "evidence.json":
             raise EvidenceMismatch("Missing Dense resource evidence.")
         files["request_attribution"] = "evidence.json"

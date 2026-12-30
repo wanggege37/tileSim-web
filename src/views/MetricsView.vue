@@ -154,7 +154,14 @@ function provenanceLabel(value: unknown) {
 }
 
 const deviceMetrics = computed(() => state.bundle.metrics?.system_summary?.device_metrics || []);
+const requestOnly = computed(
+  () => state.history.runs.find((row) => row.run_id === state.runId)?.report_mode === "request_metrics_only",
+);
 const pdDisaggregation = computed(() => state.bundle.metrics?.system_summary?.pd_disaggregation);
+const positiveReady = computed(() => {
+  const n = pdDisaggregation.value?.handoff_ready_event_count;
+  return isLosslessInteger(n) && BigInt(n) > 0n;
+});
 const pdPlacementAssignments = computed(() => {
   const requests = state.inputs.runtime_trace?.requests || [];
   const assignments = new Map<
@@ -177,6 +184,24 @@ const pdPlacementAssignments = computed(() => {
     }
     if (request.request_id) assignment.requestIds.add(request.request_id);
     assignments.set(key, assignment);
+  }
+  const trace = state.inputs.runtime_trace;
+  const dense = trace?.dense_execution;
+  if (!assignments.size && trace?.runtime_config?.prefill_decode_separation && dense?.pd_decode_device) {
+    const pre = trace.runtime_config.default_participants ?? [dense.pd_prefill_device];
+    const dec = dense.pd_decode_devices ?? [dense.pd_decode_device];
+    for (const [phase, devices] of [
+      ["prefill", pre],
+      ["decode", dec],
+    ] as const) {
+      if (Array.isArray(devices) && devices.every((x) => typeof x === "string" && x))
+        assignments.set(phase, {
+          phase,
+          placementGroupId: "",
+          devices: new Set(devices as string[]),
+          requestIds: new Set(requests.map((x) => x.request_id)),
+        });
+    }
   }
   return [...assignments.values()].map((assignment) => ({
     ...assignment,
@@ -298,7 +323,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
     ? assignments
         .map(
           (assignment) =>
-            `${assignment.placementGroupId} · ${assignment.devices.length ? assignment.devices.join(", ") : t("未报告设备")}`,
+            `${assignment.placementGroupId ? assignment.placementGroupId + " · " : ""}${assignment.devices.length ? assignment.devices.join(", ") : t("未报告设备")}`,
         )
         .join(" / ")
     : availabilityLabel("missing");
@@ -314,6 +339,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
     action-to="/experiment"
   />
   <div v-else class="view-stack metrics-view">
+    <p v-if="requestOnly" role="note">{{ t("精简报告省略设备归因，设备等待的原始零值不能用于判断瓶颈。") }}</p>
     <section class="analysis-page-intro" data-help-anchor="metrics-heading">
       <div>
         <p class="section-kicker">{{ t("性能诊断") }}</p>
@@ -571,10 +597,10 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
                   {{ requestWait(request, "kv_pd_handoff_wait_ps") }}</small
                 >
               </td>
-              <td>{{ requestWait(request, "device_wait_ps") }}</td>
+              <td>{{ requestOnly ? t("精简模式省略") : requestWait(request, "device_wait_ps") }}</td>
               <td>{{ requestWait(request, "collective_wait_ps") }}</td>
               <td>
-                {{ requestIdentity(request, "dominant_wait_reason")
+                {{ requestOnly ? t("精简模式省略") : requestIdentity(request, "dominant_wait_reason")
                 }}<small v-if="request.dominant_kv_wait_reason"> · KV {{ request.dominant_kv_wait_reason }}</small>
               </td>
               <td>
@@ -590,7 +616,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
               </td>
               <td>
                 <div>
-                  {{ requestIdentity(request, "device_profile") }} ·
+                  {{ requestOnly ? t("精简模式省略") : requestIdentity(request, "device_profile") }} ·
                   {{ requestProfileSelection(request, "device_profile_selection") }}
                 </div>
                 <small
@@ -810,7 +836,28 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
             <InlineHelp :text="t('交接证据、源/目的 placement group 和请求参与设备')" :interactive="false" />
           </span>
         </summary>
+        <p
+          v-if="
+            String(pdDisaggregation.handoff_record_count) === '0' &&
+            positiveReady &&
+            state.bundle.metrics?.system_summary?.phase_fabric_contributions?.some((row) => row.pd_handoff_id)
+          "
+        >
+          {{ t("该版本的交接汇总未覆盖这些传输，请查看回放。") }}
+        </p>
         <dl class="metrics-pd-summary metrics-pd-summary--handoff">
+          <div class="metrics-summary-item">
+            <dt>{{ t("交接传输记录数") }}</dt>
+            <dd>{{ metricCountValue(pdDisaggregation.handoff_record_count) }}</dd>
+          </div>
+          <div class="metrics-summary-item">
+            <dt>{{ t("就绪事件数") }}</dt>
+            <dd>{{ metricCountValue(pdDisaggregation.handoff_ready_event_count) }}</dd>
+          </div>
+          <div class="metrics-summary-item">
+            <dt>{{ t("到达至就绪最长请求") }}</dt>
+            <dd>{{ pdDisaggregation.dominant_runtime_handoff_request_id || t("未关联") }}</dd>
+          </div>
           <div class="metrics-summary-item">
             <dt>{{ t("交接证据") }}</dt>
             <dd>{{ pdDisaggregation.has_handoff_evidence ? t("已报告") : t("未关联") }}</dd>
@@ -828,7 +875,7 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
             </dd>
           </div>
           <div class="metrics-summary-item">
-            <dt>{{ t("handoff 等待") }}</dt>
+            <dt>{{ t("到达至交接就绪（请求累计）") }}</dt>
             <dd>
               {{
                 isLosslessInteger(pdDisaggregation.decode_wait_for_handoff_ps)
@@ -842,18 +889,14 @@ function placementAssignmentLabel(assignments: typeof pdPlacementAssignments.val
           <div class="metrics-summary-item">
             <dt>
               {{ t("Prefill 归属") }}
-              <InlineHelp
-                :text="t('来自本次运行输入中的 placement_group_id 与 participants，表示虚拟拓扑归属，不是硬件采样。')"
-              />
+              <InlineHelp :text="t('设备来自运行输入的参与者与 PD 布局，仅表示仿真拓扑归属。')" />
             </dt>
             <dd>{{ placementAssignmentLabel(pdPrefillAssignments) }}</dd>
           </div>
           <div class="metrics-summary-item">
             <dt>
               {{ t("Decode 归属") }}
-              <InlineHelp
-                :text="t('来自本次运行输入中的 placement_group_id 与 participants，表示虚拟拓扑归属，不是硬件采样。')"
-              />
+              <InlineHelp :text="t('设备来自运行输入的参与者与 PD 布局，仅表示仿真拓扑归属。')" />
             </dt>
             <dd>{{ placementAssignmentLabel(pdDecodeAssignments) }}</dd>
           </div>

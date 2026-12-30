@@ -13,15 +13,45 @@ import ModalDialog from "../components/ModalDialog.vue";
 import StatusPill from "../components/StatusPill.vue";
 import { formatDate, formatNumber, statusLabel } from "../lib/format";
 import { useDashboard } from "../store/dashboard";
+import { copyWorkloadOptions } from "../lib/workload-draft";
 import { backendVersion } from "../lib/run-version";
 import { useI18n } from "../i18n";
 
 const props = defineProps({ allRuns: Boolean });
 const personal = Boolean(globalThis.window?.tilesimAccount);
 const shared = computed(() => personal && props.allRuns);
-const { state, filteredRuns, loadHistory, openRun, toggleComparison, clearComparisons, renameRun, deleteRun, notify } =
-  useDashboard();
+const {
+  state,
+  setView,
+  filteredRuns,
+  loadHistory,
+  openRun,
+  toggleComparison,
+  clearComparisons,
+  renameRun,
+  deleteRun,
+  notify,
+} = useDashboard();
 const { t } = useI18n();
+function canRepeat(run) {
+  return (
+    !shared.value &&
+    state.capabilities?.workload_intake === true &&
+    run.input_mode === "workload" &&
+    ((run.workload_resource?.resource_id === "dense_pd_handoff" && run.pd_handoff) ||
+      (run.workload_resource?.resource_id === "dense_timing" && run.report_mode === "request_metrics_only"))
+  );
+}
+function repeat(run, full = false) {
+  const { resource_id, sha256 } = run.workload_resource;
+  copyWorkloadOptions({
+    resource_id,
+    sha256,
+    pd_handoff: run.pd_handoff,
+    report_mode: full ? "full" : run.report_mode,
+  });
+  setView("experiment");
+}
 const cancelling = ref("");
 const cancelKeys = new Map();
 async function cancelActiveRun(id) {
@@ -248,7 +278,14 @@ async function submitDelete() {
                     @click="run.status === 'failed' ? (failureId = run.run_id) : openRun(run.run_id)"
                   >
                     <strong>{{ run.run_name || t("未命名实验") }}</strong
-                    ><small>{{ run.run_id }} · {{ backendVersion(run).slice(0, 10) || t("版本未知") }}</small></button
+                    ><small
+                      ><template v-if="run.report_mode === 'request_metrics_only'">{{ t("精简报告") }} · </template>
+                      <template v-if="run.pd_handoff"
+                        >{{ run.pd_handoff.layout_id }} ·
+                        {{ run.pd_handoff.chunk_bytes ? run.pd_handoff.chunk_bytes + " B" : t("整次传输") }}
+                        · </template
+                      >{{ run.run_id }} · {{ backendVersion(run).slice(0, 10) || t("版本未知") }}</small
+                    ></button
                   ><time class="run-created" :datetime="run.created_at">{{ formatDate(run.created_at) }}</time>
                 </td>
                 <td>
@@ -286,6 +323,18 @@ async function submitDelete() {
                     >
                       {{ t("取消本次运行") }}
                     </button>
+                    <template v-if="canRepeat(run)">
+                      <button class="button button--secondary button--small" @click="repeat(run)">
+                        {{ t("复制并预检") }}
+                      </button>
+                      <button
+                        v-if="run.report_mode === 'request_metrics_only'"
+                        class="button button--secondary button--small"
+                        @click="repeat(run, true)"
+                      >
+                        {{ t("完整重跑") }}
+                      </button>
+                    </template>
                     <CopyRunConfig v-if="personal && run.can_copy" :run-id="run.run_id" compact />
                     <button class="icon-button" :title="t('重命名')" @click="beginRename(run)">
                       <Pencil :size="16" /></button
@@ -310,7 +359,12 @@ async function submitDelete() {
                     <RunCopyLink v-if="personal && run.can_copy" :run-id="run.run_id" />
                   </div>
                   <small
-                    v-if="personal && run.can_copy === false && ['completed', 'failed'].includes(run.status)"
+                    v-if="
+                      personal &&
+                      !canRepeat(run) &&
+                      run.can_copy === false &&
+                      ['completed', 'failed'].includes(run.status)
+                    "
                     class="copy-unavailable"
                   >
                     {{ t("缺少可共享的完整配置") }}

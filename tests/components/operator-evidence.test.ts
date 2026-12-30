@@ -64,6 +64,12 @@ async function render(
   return w;
 }
 describe("reported operator evidence", () => {
+  it("explains oversized attribution without fetching its contents", async () => {
+    const fetch = vi.spyOn(bridgeApi, "getVerifiedArtifact");
+    const w = await render(OperatorEvidencePanel, props([{ ...entry(), bytes: 16000001 }]));
+    expect(w.get('[role="status"]').text()).toContain("16 MB");
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("shows missing evidence without inventing rows", async () => {
     const w = await render(OperatorEvidencePanel, props([]));
     expect(w.text()).toContain("算子 / Kernel / 执行片段");
@@ -154,6 +160,11 @@ describe("reported operator evidence", () => {
     expect(w.get('[aria-label="Kernel 仿真回放"]').text()).toContain("Embedding");
     expect(w.text()).toContain("30 ps");
     expect(w.find('[title*="Attention 输出"]').exists()).toBe(true);
+    await w.setProps({ cursorPs: "9007199254740993" });
+    expect(w.get(".kernel-replay__cursor").text()).toBe("9007199254740993 ps");
+    await w.get(".kernel-replay__segment").trigger("click");
+    await w.setProps({ cursorPs: "25" });
+    expect(w.get(".kernel-replay__cursor").text()).toBe("25 ps");
   });
   it("shows reported rank programs and output buffer admission in the input snapshot", async () => {
     vi.spyOn(bridgeApi, "getVerifiedArtifact").mockResolvedValue({
